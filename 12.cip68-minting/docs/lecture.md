@@ -1,35 +1,18 @@
-# Module: CIP-68 Minting
+# Module 12: CIP-68 Minting
 
-## Bài 1: Vì sao tách reference token và user token?
+Ba bài dưới đây đi theo đúng thứ tự và phạm vi của ba video: Bài 1 giới thiệu kiến trúc (không đi vào code), Bài 2 phân tích on-chain, Bài 3 phân tích off-chain và frontend.
 
-NFT truyền thống thường gắn metadata với token một lần. CIP-68 dùng reference token ở store UTxO để metadata có thể cập nhật mà không cần phát hành lại user token. User token vẫn có thể chuyển giữa các ví; ứng dụng đọc metadata từ reference UTxO.
+## Lộ trình học
 
-## Bài 2: Một transaction mint
+1. [Bài 1: Kiến trúc CIP-68 và các pattern cốt lõi](./bai_giang_1.md) — xem [video 12.1](https://www.youtube.com/watch?v=T9iaky43uKo).
+2. [Bài 2: On-chain code và cơ chế minting NFT](./bai_giang_2.md) — xem [video 12.2](https://www.youtube.com/watch?v=xVhcwzNar0Y&t=35s).
+3. [Bài 3: Off-chain, frontend và vòng đời dApp](./bai_giang_3.md) — xem [video 12.3](https://www.youtube.com/watch?v=3OBfrFphySU&t=862s).
 
-```mermaid
-sequenceDiagram
-  actor Issuer
-  participant App as Frontend / MeshJS
-  participant Policy as Mint policy
-  participant Store as Store UTxO
-  participant Platform
-  Issuer->>App: nhập tên và metadata
-  App->>Policy: mint token 100 và 222
-  App->>Store: gửi token 100 + inline datum
-  App->>Platform: trả platform fee
-  Issuer->>App: ký transaction
-  Policy-->>App: issuer signature hợp lệ
-```
+## Cách học đề xuất
 
-Mỗi lần mint tạo đúng một cặp: `100name` quantity 1 nằm trong store cùng datum, và `222name` quantity 1 được gửi tới ví nhận. Payment key hash của ví kết nối là issuer parameter; vì vậy mỗi issuer có policy ID và store address riêng. Cùng asset name dưới policy của issuer khác sẽ là asset unit khác; mô hình này không có đăng ký tên toàn mạng.
+- Đọc Bài 1 để nắm kiến trúc, mô hình dữ liệu và luồng tài sản trước khi đi vào code.
+- Ở Bài 2, mở `onchain/validators/contract.ak` và đối chiếu từng nhánh `Mint`, `Burn`, `Update`, `Remove`.
+- Ở Bài 3, lần theo luồng từ form, server action, `MeshAdapter`, transaction builder đến ví ký và submit.
+- Chạy `aiken check` để kiểm tra các test on-chain. Chỉ chạy các test Preprod khi đã cấu hình đúng mạng, API key và ví test chuyên dụng.
 
-## Bài 3: Update và burn
-
-Update tiêu reference UTxO rồi tạo output store mới với cùng reference token và author trong datum; chỉ author đã ghi khi mint mới được ký cập nhật. Burn chỉ thực hiện toàn phần: author phải ký, người ký phải giữ user token duy nhất, đồng thời burn cả `222name` và `100name` và remove store UTxO. Không hỗ trợ burn một phần hay giữ reference token lại.
-
-## Bài tập
-
-1. Mint một cặp token rồi thử mint lại cùng tên dưới cùng policy.
-2. Update metadata nhưng không ký bằng issuer.
-3. Thay prefix `100`/`222` hoặc quantity reference.
-4. Thử burn thiếu một token trong cặp hoặc không có author signature; cả hai giao dịch phải bị validator từ chối.
+> Đây là tài liệu học tập dựa trên implementation hiện tại của repository. Khi có khác biệt giữa bài viết và mã nguồn, hãy lấy mã nguồn cùng test làm chuẩn.

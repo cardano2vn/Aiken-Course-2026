@@ -752,3 +752,193 @@ query UTxO
 ```
 
 Nếu một bước trong luồng này bị nhầm, transaction có thể bị từ chối hoặc UI có thể hiển thị state cũ. Hãy xem transaction trên explorer và đối chiếu trực tiếp với invariant on-chain, thay vì chỉ dựa vào thông báo “success” trên giao diện.
+
+## 13. Bài tập cuối bài
+
+Các bài tập tập trung vào off-chain, MeshJS, wallet và frontend. Bài thực hành gửi transaction chỉ được làm trên Preprod bằng ví test có tADA; không dùng ví Mainnet.
+
+### Bài tập 1: Vẽ flow của một action
+
+Vẽ flow đầy đủ cho Donate từ lúc người dùng bấm nút đến lúc danh sách campaign được làm mới:
+
+1. Component nào nhận thao tác?
+2. UI lấy campaign reference ở đâu?
+3. Builder query UTxO và datum thế nào?
+4. Builder tạo unsigned transaction gồm những thành phần gì?
+5. Ví ký ở bước nào?
+6. Submit trả về dữ liệu gì?
+7. Frontend query lại state mới bằng cách nào?
+
+Đánh dấu rõ các bước có thể lỗi và thành phần chịu trách nhiệm chính.
+
+### Bài tập 2: Chuyển đổi dữ liệu datum
+
+Đọc parser datum frontend và vẽ ánh xạ từ cấu trúc Plutus Data sang object TypeScript:
+
+| Vị trí trong datum | Ý nghĩa | Dạng object frontend |
+|---|---|---|
+| Contributions map |  |  |
+| Beneficiary |  |  |
+| Goal |  |  |
+| Deadline |  |  |
+
+Sau đó giải thích vì sao contribution key là payment key hash, còn UI có thể dựng thêm address để hiển thị.
+
+### Bài tập 3: Đổi đơn vị ở form Create
+
+Giả sử người dùng nhập goal 80 ADA, campaign deposit 2 ADA và deadline ngày mai:
+
+1. Goal cần đổi sang bao nhiêu lovelace trước khi vào builder?
+2. Deposit có được cộng vào goal hay total contributions không?
+3. Deadline do browser nhập ở đơn vị nào?
+4. Builder cần chuyển deadline sang đơn vị nào để thiết lập validity range?
+5. Campaign cần UTxO nào làm seed, funding và collateral?
+
+### Bài tập 4: Mô phỏng Create
+
+Viết checklist transaction Create theo thứ tự:
+
+- kiểm tra goal, deposit, deadline;
+- xác nhận beneficiary là public-key address;
+- xác nhận ví hiện tại là beneficiary theo flow builder;
+- chọn seed khác collateral;
+- mint một identity token;
+- tạo script output cùng datum rỗng;
+- giới hạn validity range theo deadline;
+- required signer, funding, collateral và network;
+- trả unsigned transaction.
+
+Giải thích mỗi bước nhằm tránh lỗi nào. Không cần gửi giao dịch để hoàn thành bài.
+
+### Bài tập 5: Mô phỏng Donate lần đầu và lần tiếp theo
+
+Campaign có Alice chưa từng góp. Alice donate 10 ADA, sau đó donate thêm 5 ADA:
+
+1. Lần đầu builder cần thêm entry nào vào datum?
+2. Lần hai builder cần cập nhật entry nào?
+3. Script UTxO tăng bao nhiêu sau từng giao dịch?
+4. Identity token có thay đổi không?
+5. Vì sao lần hai phải query state sau giao dịch đầu?
+6. Nếu Alice và Bob cùng dựng Donate trên cùng campaign reference, điều gì có thể xảy ra?
+
+### Bài tập 6: Mô phỏng Reclaim khi còn contributor
+
+Datum có Alice 10 ADA, Bob 20 ADA và Carol 15 ADA. Bob reclaim sau deadline:
+
+1. Builder tìm contribution của ai?
+2. Ví nào cần ký?
+3. Output refund tối thiểu là bao nhiêu?
+4. Campaign script output mới giữ lại bao nhiêu contribution?
+5. Datum mới có những entry nào?
+6. Identity token còn không?
+7. Reference nào phải dùng cho lượt Reclaim tiếp theo?
+
+### Bài tập 7: Mô phỏng Reclaim cuối cùng
+
+Giả sử Bob là contributor cuối:
+
+1. Builder có tạo continuing campaign output không?
+2. Identity token được xử lý thế nào?
+3. Ai nhận refund và cần chữ ký nào?
+4. Phần campaign deposit chưa được dùng xử lý ra sao trong transaction builder/change flow hiện tại?
+5. Vì sao không nên gọi phần deposit đó là contribution của Bob?
+
+Đối chiếu mô tả với builder và validator; phân biệt thứ được enforce on-chain với cách transaction balancing tạo change.
+
+### Bài tập 8: Mô phỏng Withdraw
+
+Campaign đã đạt goal. Hãy trace:
+
+1. Builder tính total từ trường nào?
+2. Làm thế nào xác nhận ví kết nối là beneficiary?
+3. Vì sao cần một UTxO funding riêng ngoài collateral?
+4. Payout được so với lượng ADA nào?
+5. Campaign UTxO và identity token kết thúc như thế nào?
+6. Nếu builder từ chối trước khi ví bật lên, lỗi đó khác gì validator reject sau khi submit?
+
+### Bài tập 9: Đọc code theo nhóm dữ liệu
+
+Chọn một method trong transaction builder và lập bảng:
+
+| Nhóm | Câu hỏi |
+|---|---|
+| Input | UTxO nào bị tiêu? |
+| State | Datum cũ được decode từ đâu? |
+| Redeemer | Validator được yêu cầu chạy action nào? |
+| Signer | Payment key hash nào được yêu cầu ký? |
+| Value | ADA/token tăng, giảm hay giữ nguyên? |
+| Output | Có continuing script output hay payout nào? |
+| Time | Validity range được giới hạn như thế nào? |
+| Completion | Builder trả unsigned transaction ở thời điểm nào? |
+
+### Bài tập 10: Xử lý stale campaign reference
+
+Giả sử Alice và Bob cùng query một campaign state. Alice donate trước và transaction được xác nhận; Bob sau đó submit transaction dựng từ reference cũ.
+
+1. Vì sao transaction Bob có thể bị từ chối?
+2. Vì sao không nên submit lại cùng transaction body nhiều lần?
+3. Builder cần query dữ liệu nào trước khi dựng giao dịch mới?
+4. UI nên hiển thị thông báo thế nào để người dùng hiểu cần refresh/retry?
+5. Tại sao xung đột UTxO là đặc tính cần thiết kế UX, không chỉ là lỗi provider?
+
+### Bài tập 11: Thiết kế trạng thái giao diện
+
+Vẽ trạng thái UI cho action Donate:
+
+- sẵn sàng;
+- đang query/build;
+- chờ ký;
+- người dùng từ chối ký;
+- đang submit;
+- đã submit, chờ confirm;
+- đã confirm và refresh;
+- lỗi.
+
+Ghi sự kiện chuyển trạng thái và giải thích cách tránh double-click khi transaction đang build hoặc submit.
+
+### Bài tập 12: Chẩn đoán lỗi theo tầng
+
+Phân loại mỗi triệu chứng dưới đây thành UI, adapter, builder, wallet, provider/indexer, validator hoặc ledger. Có thể có nhiều tầng liên quan, nhưng hãy chọn bước điều tra đầu tiên:
+
+1. Goal nhập là 0.
+2. Builder báo không có seed khác collateral.
+3. Ví yêu cầu chuyển sang Preprod.
+4. Reclaim báo chưa qua deadline.
+5. Submit có hash nhưng danh sách campaign chưa cập nhật.
+6. Datum mới ghi contribution khác lượng ADA delta.
+7. Withdraw không có UTxO funding riêng cho phí.
+
+Với từng trường hợp, nêu bằng chứng cần lấy trước khi kết luận.
+
+### Bài tập 13: Kiểm thử an toàn
+
+Chạy test local và ghi lại:
+
+- lệnh test on-chain;
+- lệnh test frontend;
+- test nào kiểm tra parser;
+- test nào kiểm tra builder;
+- test nào là integration trên Preprod và vì sao không chạy mặc định.
+
+Nếu thay đổi contract, nêu artifact nào cần build và đồng bộ trước khi frontend dùng contract mới.
+
+### Bài tập 14: Thực hành Preprod có kiểm soát
+
+Chỉ làm phần này nếu đã có ví test riêng và cấu hình đúng provider:
+
+1. Tạo campaign nhỏ với deadline đủ xa để thực hành.
+2. Lưu transaction hash và kiểm tra datum/identity token trên explorer.
+3. Donate từ hai payment key hash khác nhau.
+4. Xác nhận datum cập nhật và amount script tăng đúng.
+5. Tùy chọn thực hành Reclaim sau deadline hoặc Withdraw ở campaign riêng.
+6. Query lại state sau mỗi transaction trước khi tạo transaction tiếp theo.
+
+Nếu không muốn chờ deadline, hãy phân tích nhánh Reclaim bằng Aiken test thay vì sửa đồng hồ hoặc thử vượt validity range.
+
+### Bài tập 15: Báo cáo lỗi không chứa secret
+
+Viết một bug report mẫu gồm action, network, giai đoạn xảy ra lỗi, transaction hash nếu có, campaign reference, thông báo lỗi và các bước đã thử. Không ghi mnemonic, private key, seed phrase hoặc API key.
+
+### Sản phẩm cần hoàn thành
+
+Nộp sơ đồ flow Donate, bảng so sánh input/output của Donate-Reclaim-Withdraw và checklist chẩn đoán một lỗi. Nếu có thực hành Preprod, kèm transaction hash và ảnh chụp state sau query; nếu không, nộp kết quả test local cùng phân tích transaction builder.

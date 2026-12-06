@@ -557,7 +557,7 @@ Khi đọc action bất kỳ, điền bảng sau trước khi đọc hết code:
 | Identity token? | Giữ một | Giữ, hoặc burn nếu donor cuối | Burn |
 | Điều kiện thời gian? | Upper bound trước deadline | Lower bound sau deadline | Không kiểm tra deadline |
 
-## Bài tập thực hành
+## Thực hành nhanh trong lúc đọc bài
 
 1. Chạy `aiken check` và đọc tên từng test trước khi xem thân test.
 2. Sửa tạm test donate để datum tăng 20 ADA nhưng script chỉ tăng 19 ADA. Dự đoán test sẽ fail ở điều kiện nào.
@@ -568,3 +568,147 @@ Khi đọc action bất kỳ, điền bảng sau trước khi đọc hết code:
 ## Tóm tắt
 
 Validator không tin tên action trong UI hay lời khai từ builder. Nó đọc transaction context và xác nhận quan hệ giữa input, output, datum, token, chữ ký và validity range. Điểm cốt lõi của Crowdfund là mỗi state transition phải bảo toàn các invariant: contribution phải khớp với ADA, contributor/beneficiary đúng người ký, và campaign chỉ đóng qua nhánh được phép.
+
+## 13. Bài tập cuối bài
+
+Các bài tập tập trung vào validator Aiken, state transition và test. Hãy chạy các test local trong thư mục on-chain; không cần gửi transaction Preprod để hoàn thành phần này.
+
+### Bài tập 1: Phân loại entry point
+
+Với mỗi hành động dưới đây, ghi entry point được kích hoạt, redeemer/action liên quan và mục tiêu của kiểm tra:
+
+| Hành động | Minting policy hay spending validator? | State có đổi không? |
+|---|---|---|
+| Tạo campaign |  |  |
+| Donate |  |  |
+| Reclaim khi còn contributor |  |  |
+| Reclaim contributor cuối |  |  |
+| Withdraw |  |  |
+
+Giải thích vì sao reclaim cuối cùng có thể cần cả kiểm tra spending lẫn mint/burn identity token.
+
+### Bài tập 2: Tính delta và so sánh datum
+
+Campaign input khóa 150 ADA. Một contributor mới donate 25 ADA; output script khóa 175 ADA. Datum mới có contributor đó với 25 ADA.
+
+1. Tính delta giữa script output và input.
+2. Nêu các trường datum phải giữ nguyên.
+3. Nêu signer cần có.
+4. Điều gì phải xảy ra nếu output tăng 25 ADA nhưng datum tăng 24 ADA?
+5. Điều gì phải xảy ra nếu datum tăng 25 ADA nhưng output chỉ tăng 24 ADA?
+
+### Bài tập 3: Đọc `check_donate`
+
+Theo dõi helper `check_donate` bằng hai tình huống:
+
+- contributor đã có entry và quantity tăng thêm đúng delta;
+- contributor chưa có entry và một cặp mới được thêm cuối danh sách.
+
+Với mỗi tình huống, ghi điều kiện key, quantity và signer. Sau đó giải thích vì sao helper trả false nếu không có entry nào thay đổi.
+
+### Bài tập 4: Thiết kế test âm cho Donate
+
+Chọn một vi phạm và viết test chỉ thay đổi đúng một chi tiết so với fixture hợp lệ:
+
+- contributor không ký;
+- delta bằng không;
+- delta âm;
+- beneficiary thay đổi;
+- goal thay đổi;
+- deadline thay đổi;
+- script output tăng khác số lượng trong datum.
+
+Chạy `aiken check`, sau đó ghi predicate trong validator chịu trách nhiệm từ chối test.
+
+### Bài tập 5: Thời điểm biên của validity range
+
+Với deadline D, phân tích các validity range sau theo điều kiện contract:
+
+1. Donate có upper bound bằng D.
+2. Donate có upper bound muộn hơn D.
+3. Reclaim có lower bound đúng bằng D.
+4. Reclaim có lower bound muộn hơn D.
+
+Ghi rõ hành động nào được chấp nhận theo điều kiện hiện tại và vì sao UI dùng `Date.now()` không phải nguồn xác thực thay thế.
+
+### Bài tập 6: Reclaim không phải donor cuối
+
+Datum cũ gồm Alice 10 ADA, Bob 20 ADA và Carol 15 ADA. Bob reclaim:
+
+1. Datum mới cần còn những entry nào?
+2. ADA trong script output giảm bao nhiêu?
+3. Bob phải nhận tối thiểu bao nhiêu?
+4. Identity token được giữ hay burn?
+5. Những tham số campaign nào phải giữ nguyên?
+
+### Bài tập 7: Reclaim donor cuối
+
+Giả sử datum chỉ còn Alice với 10 ADA. Sau khi Alice reclaim:
+
+1. Có continuing campaign output không?
+2. Identity token thay đổi thế nào?
+3. Vì sao validator cần kiểm tra số lượng bị burn?
+4. Builder đặt refund destination ở đâu?
+5. Deposit còn lại có đồng nghĩa với contribution refund không?
+
+Phân biệt logic refund được enforce bởi validator với cách builder/transaction balancing xử lý phần ADA còn lại.
+
+### Bài tập 8: Withdraw và giá trị payout
+
+Giả sử campaign đạt goal, nhưng script UTxO chứa cả deposit ban đầu và contributions:
+
+1. Beneficiary nào phải ký?
+2. Có continuing script output không?
+3. Payout cần so với phần contribution hay toàn bộ lovelace trong input?
+4. Identity token được giữ hay burn?
+5. Deadline có phải điều kiện Withdraw trong validator hiện tại không?
+
+### Bài tập 9: Phân biệt luật on-chain và kiểm tra builder
+
+Validator Donate hiện kiểm tra delta dương, signer, deadline và thay đổi contribution; builder còn từ chối nếu campaign đã đạt goal. Hãy:
+
+1. Giải thích vì sao đây là khác biệt quan trọng.
+2. Nêu rủi ro nếu coi kiểm tra builder là luật bảo vệ tiền.
+3. Đề xuất invariant on-chain để không cho Donate khi total trước transaction đã đạt goal.
+4. Đề xuất ba test: donation hợp lệ, vượt goal, donation sau khi goal đã đạt.
+
+Không sửa validator cho tới khi viết rõ cách xử lý donation làm tổng vừa đạt goal hoặc vượt goal.
+
+### Bài tập 10: Minting policy và seed
+
+Giải thích bằng transaction context:
+
+- seed reference cần có mặt trong inputs;
+- identity token name được gắn với seed;
+- cùng seed không thể bị tiêu hai lần;
+- campaign UTxO cần giữ một identity token;
+- vì sao identity token không phải là “tổng tiền gây quỹ”.
+
+### Bài tập 11: Đọc test Aiken
+
+Chọn một test thành công và một test bị từ chối trong file test. Với từng test:
+
+1. Ghi fixture input, datum, output, signer và validity range.
+2. Tìm đúng nhánh validator được gọi.
+3. Xác định một điều kiện khác nhau giữa hai giao dịch.
+4. Giải thích kết quả Boolean mong đợi.
+5. Đề xuất tên test thể hiện rõ hành vi nếu test hiện tại chưa đủ mô tả.
+
+### Bài tập 12: Checklist review một thay đổi validator
+
+Giả sử nhóm muốn cho phép beneficiary đổi địa chỉ sau khi campaign được tạo. Viết checklist các phần cần sửa:
+
+- datum/state;
+- redeemer/action;
+- chữ ký cần yêu cầu;
+- output continuation;
+- transaction builder;
+- parser và frontend;
+- test happy path;
+- test negative path.
+
+Nêu vì sao chỉ cập nhật form beneficiary là chưa đủ để triển khai thay đổi này an toàn.
+
+### Sản phẩm cần hoàn thành
+
+Nộp bảng invariant cho Donate, Reclaim và Withdraw; giải thích hai test Aiken; và đề xuất một negative test mới. Chạy `aiken check` trước khi kết luận test pass. Phần Preprod là tùy chọn, không bắt buộc cho Bài 2.
