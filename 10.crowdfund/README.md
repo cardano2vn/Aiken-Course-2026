@@ -157,21 +157,13 @@ Các ràng buộc chính bao gồm:
 
 ## 💡 Bài tập Thực hành (Dành cho học viên)
 
-Dự án này rất phù hợp để thực hành giao thức tài chính cộng đồng trên Cardano. Bạn có thể mở rộng hoặc hoàn thiện các phần sau:
+Hoàn thành 3 bài ngắn sau:
 
-- Tạo flow tạo campaign từ frontend
-- Tích hợp validate goal, deadline và beneficiary
-- Xây dựng bảng dẫn chứng cho người đóng góp và số tiền đã góp
-- Thêm tính năng campaign có thể huỷ hoặc cập nhật metadata
-- Thêm hỗ trợ nhiều asset ngoài ADA
-- Tạo dashboard thống kê campaign đang chạy, đã hoàn thành, thất bại
+1. Vẽ state transition của một campaign: Create, Donate, Donate lần hai, Donate đạt goal hoặc hết hạn, Reclaim/Withdraw.
+2. Chạy `aiken check`, đọc một test hợp lệ và một test bị từ chối, rồi giải thích invariant được test bảo vệ.
+3. Theo dõi một luồng Donate hoặc Reclaim từ form đến validator và vẽ checklist dữ liệu cần kiểm tra trước khi submit.
 
-Một số file bạn nên bắt đầu đọc:
-
-- `onchain/validators/crowdfund.ak`
-- `frontend/src/txbuilders/mesh.txbuilder.ts`
-- `frontend/src/components/CreateCampaign.tsx`
-- `frontend/src/actions/crowdfund.action.ts`
+Nâng cao sau khi hoàn thành: thêm validation metadata hoặc test negative cho một điều kiện mới.
 
 ## ✅ Kết luận
 

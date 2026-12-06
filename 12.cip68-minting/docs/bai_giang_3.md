@@ -384,16 +384,155 @@ Từ góc nhìn debug, hãy lưu câu hỏi theo từng bước: builder đã ch
 
 ## 12. Bài tập
 
-1. Dùng test builder để kiểm tra tên asset rỗng và một tên tiếng Việt có byte length vượt 28.
-2. Tìm chỗ metadata `author` được chèn. Thử truyền `author` trong metadata form và giải thích vì sao nó không ghi đè hash từ ví.
-3. So sánh `requiredSignerHash` của Mint/Update với thao tác `signTx` phía client.
-4. Xác định chính xác chỗ tạo user output và store output trong `mint()`.
-5. Tìm nơi UI kiểm tra author trước Burn và nơi on-chain `Remove` kiểm tra chữ ký.
-6. Mô tả cách phục hồi khi reference UTxO bị stale giữa query và submit.
+1. Dùng unit test để kiểm tra tên asset rỗng và tên tiếng Việt có byte length vượt 28.
+2. Theo dõi `mint()` và giải thích chỗ tạo user output, store output, datum, fee và required signer.
+3. Mô tả cách phục hồi khi reference UTxO bị stale hoặc metadata query chưa cập nhật.
 
 ## 13. Tổng kết
 
 Off-chain có nhiệm vụ biến ý định người dùng thành transaction hợp lệ về cấu trúc; wallet giữ quyền ký; validator kiểm tra các invariant quan trọng. Luồng Mint tạo cặp token cùng datum, Update thay store state nhưng giữ author/reference token, còn Burn kiểm tra và đốt toàn bộ cặp rồi xóa store UTxO. Luôn phân biệt kiểm tra tiện ích phía UI với quy tắc thực sự được bảo vệ on-chain.
+
+## 13.1. Giải thích code `MeshAdapter` từng bước
+
+`MeshAdapter.initalize()` là điểm khởi tạo quan trọng nhất. Trước khi gọi `mint`, `update` hoặc `burn`, nó phải lấy wallet address rồi suy ra issuer payment key hash:
+
+```ts
+this.issuerAddress = await this.meshWallet.getChangeAddress();
+const issuer = deserializeAddress(this.issuerAddress).pubKeyHash;
+```
+
+Payment key hash này không phải toàn bộ wallet address. Nó là phần được dùng làm issuer và signer trong script parameter. Tiếp theo code đọc platform address, lấy payment/stake hash và kiểm tra cả hai đều tồn tại:
+
+```ts
+const platform = deserializeAddress(this.platformAddress);
+const platformHash = platform.pubKeyHash;
+const platformStakeHash = platform.stakeCredentialHash;
+
+if (!issuer || !platformHash || !platformStakeHash) {
+  throw new Error("Issuer and platform must be payment/stake key addresses.");
+}
+```
+
+Sau đó hai purpose của validator được parameterize bằng cùng ba giá trị:
+
+```ts
+applyParamsToScript(spendCompileCode, [
+  platformFee,
+  issuer,
+  mPubKeyAddress(platformHash, platformStakeHash),
+]);
+```
+
+Tham số thay đổi script nên thay đổi:
+
+- store address của `spend` script;
+- policy ID của `mint` script;
+- author/issuer và platform address được validator kiểm tra.
+
+### Giải thích code `mint()` từng pha
+
+Phần đầu kiểm tra input tại ranh giới builder:
+
+```ts
+if (!assetName.trim()) throw new Error("Asset name is required.");
+if (assetNameByteLength(assetName) > 28) {
+  throw new Error("Asset name must be 28 bytes or fewer.");
+}
+```
+
+`trim()` dùng để chặn chuỗi chỉ toàn khoảng trắng. Độ dài dùng UTF-8 bytes thay vì `assetName.length`, vì ký tự Unicode có thể chiếm nhiều byte.
+
+Tiếp theo code tạo asset name hex và kiểm tra reference chưa tồn tại:
+
+```ts
+const assetNameHex = stringToHex(assetName);
+const refAssetUnit = this.policyId + CIP68_100(assetNameHex);
+const existingReference =
+  await this.getAddressUTXOAsset(this.spendAddress, refAssetUnit);
+```
+
+Asset unit gồm policy ID và tên đã có label CIP-68. Mỗi component đều có ý nghĩa: policy xác định namespace issuer, label `100` xác định reference token, còn hex name xác định tên asset đã được encode.
+
+Sau đó builder gọi Mesh SDK theo từng bước:
+
+- `mint("1", policyId, CIP68_222(assetNameHex))`: mint user token.
+- `txOut(receiver, [user token])`: gửi user token cho ví người nhận.
+- `mint("1", policyId, CIP68_100(assetNameHex))`: mint reference token.
+- `txOut(storeAddress, [reference token])`: đặt reference tại store.
+- `txOutInlineDatumValue(...)`: gắn datum metadata vào store output.
+- `txOut(platformAddress, [lovelace])`: tạo output fee.
+- `requiredSignerHash(...)`: yêu cầu payment key hash ký.
+- `txInCollateral(...)`: cung cấp collateral cho script evaluation.
+- `setNetwork(...)`: ghi rõ network build.
+- `complete()`: hoàn tất unsigned transaction.
+
+Các lời gọi này nên được đọc thành một danh sách outputs/inputs của transaction, không phải các lệnh độc lập. Mỗi lời gọi cùng tạo cấu trúc mà validator sẽ kiểm tra sau.
+
+### Giải thích code `update()` từng pha
+
+Update không tạo lại cặp từ đầu. Code tìm reference UTxO hiện hành:
+
+```ts
+const utxoRef = await this.getAddressUTXOAsset(
+  this.spendAddress,
+  this.policyId + CIP68_100(stringToHex(assetName)),
+);
+```
+
+Nếu UTxO không còn, builder nên dừng và yêu cầu query lại state thay vì tiếp tục dùng input cũ.
+
+Sau đó code khai báo spend input và continuation:
+
+```ts
+spendingPlutusScriptV3()
+  .txIn(txHash, outputIndex)
+  .txInInlineDatumPresent()
+  .txInRedeemerValue(mConStr0([]))
+  .txInScript(spendScriptCbor)
+  .txOut(storeAddress, [reference token])
+  .txOutInlineDatumValue(updatedDatum, "JSON");
+```
+
+- `txIn`: tiêu store UTxO cũ.
+- `txInInlineDatumPresent`: transaction cung cấp datum của store input.
+- redeemer `mConStr0([])`: tương ứng redeemer `Update`.
+- `txOut`: tạo store UTxO mới giữ reference token.
+- inline datum mới: đổi metadata nhưng giữ author theo schema/builder.
+
+### Giải thích code `burn()`
+
+Burn làm ba việc:
+
+1. Tìm reference UTxO tại store.
+2. Đếm user token có trong ví theo đúng `userUnit`.
+3. Mint lượng `-1` cho cả hai token và tiêu store UTxO bằng redeemer `Remove`.
+
+Phép cộng user token ở code phải ra đúng `1`. Đây là kiểm tra builder-side để tránh tạo transaction khi ví không giữ đúng một user token. Validator vẫn kiểm tra lại policy và quantity trên ledger.
+
+### Server action: build nhưng không ký
+
+Server action tạo `MeshWallet` ở chế độ address, khởi tạo builder rồi gọi `mint/update/burn`:
+
+```ts
+const unsignedTx = await meshTxBuilder.mint({
+  assetName,
+  metadata,
+});
+```
+
+Private key không nằm trong server; kết quả là chuỗi unsigned transaction. Ký xảy ra ở client:
+
+```ts
+const signedTx = await signTx(unsignedTx);
+const hash = await submitTx(signedTx);
+```
+
+Ba giai đoạn không được dùng thay nhau:
+
+- `complete`: transaction đã xây xong nhưng chưa ký.
+- `signTx`: ví người dùng ký.
+- `submitTx`: gửi signed transaction.
+- confirm/query: ledger và indexer phản ánh kết quả sau.
 
 ## 14. Theo dấu một yêu cầu Mint qua từng tầng
 
@@ -795,33 +934,11 @@ Burn là hành động kết thúc toàn bộ cặp; không dùng như một tha
 
 ## 22. Bài tập có gợi ý cách suy luận
 
-### Bài tập 1: Vì sao form và builder cùng kiểm tra asset name?
+Hãy tự trả lời ba câu hỏi sau bằng cách đối chiếu code:
 
-**Gợi ý:** Form giúp báo lỗi ngay khi người dùng nhập. Builder là ranh giới độc lập với UI và có thể được gọi từ nhiều client. Kiểm tra UI không đảm bảo server action chỉ nhận input hợp lệ.
-
-### Bài tập 2: Vì sao `complete()` không đồng nghĩa với “đã mint”?
-
-**Gợi ý:** `complete()` chỉ trả unsigned transaction đã dựng. Cần ví ký, submit, ledger chấp nhận và transaction được xác nhận. Indexer sau đó mới có thể đưa dữ liệu vào kết quả query.
-
-### Bài tập 3: Vì sao update không sửa trực tiếp reference UTxO?
-
-**Gợi ý:** UTxO là output bất biến. Transaction tiêu output cũ và tạo output mới. Reference token tiếp tục ở output mới để đại diện cho state metadata sau update.
-
-### Bài tập 4: Tại sao phải có cả required signer và ví ký?
-
-**Gợi ý:** Builder khai báo ai cần ký; chỉ ví giữ khóa tương ứng mới tạo chữ ký. Validator kiểm tra yêu cầu signer khi transaction được đánh giá.
-
-### Bài tập 5: Metadata query trả về rỗng, cần kiểm tra gì?
-
-**Gợi ý:** Kiểm tra transaction đã xác nhận chưa, indexer có cập nhật chưa, policy/name query có đúng không, datum có được trả về ở dạng map/list được parser hỗ trợ không, và version metadata có được app đọc không.
-
-### Bài tập 6: Ví không có collateral nhưng có user token, điều gì có thể xảy ra?
-
-**Gợi ý:** Builder có thể không dựng được transaction Plutus. Token là tài sản cần thao tác, nhưng không thay thế UTxO ADA dùng làm funding và collateral.
-
-### Bài tập 7: Một người dùng bấm Mint hai lần nhanh liên tiếp
-
-**Gợi ý:** UI nên khóa nút khi đang xử lý. Dù lần đầu có thể chưa xác nhận, builder/provider có thể thấy trạng thái khác nhau theo thời điểm. Hãy kiểm tra transaction hash và state hiện hành trước khi gửi lại.
+1. Vì sao form và builder cùng kiểm tra asset name, và đâu là lớp bảo vệ on-chain cuối cùng?
+2. Vì sao `complete()` không đồng nghĩa với “đã mint”?
+3. Khi user bấm Mint hai lần nhanh, UI và builder nên phòng ngừa/kiểm tra điều gì để tránh hiểu nhầm state hoặc retry cùng input cũ?
 
 ## 23. Từ điển thuật ngữ cho Bài 3
 
@@ -1112,189 +1229,8 @@ Những câu hỏi này không thay việc review smart contract, nhưng giúp d
 
 ## 36. Bài tập cuối bài
 
-Các bài tập cuối bài tập trung vào off-chain/frontend. Với phần cần submit transaction, chỉ dùng Preprod và ví test chuyên dụng; không chạy trên Mainnet.
+Hoàn thành ba bài ngắn sau bằng code hoặc sơ đồ:
 
-### Bài tập 1: Vẽ data flow của Mint
-
-Vẽ luồng dữ liệu từ lúc người dùng nhập asset name đến khi giao diện hiển thị metadata sau khi query lại. Trên sơ đồ, ghi rõ:
-
-1. Dữ liệu còn là text ở bước nào?
-2. Khi nào asset name chuyển thành bytes/hex?
-3. Khi nào metadata được chuyển thành datum?
-4. Thành phần nào trả unsigned transaction?
-5. Thành phần nào ký?
-6. Thành phần nào submit?
-7. Thành phần nào query/index metadata?
-
-**Tiêu chí đạt:** phân biệt rõ build, sign, submit và confirm; không ghi server action là nơi ký thay người dùng.
-
-### Bài tập 2: Tính byte length của asset name
-
-Chọn ba tên asset:
-
-- một tên chỉ có ký tự ASCII;
-- một tên tiếng Việt có dấu;
-- một tên có emoji hoặc ký tự ngoài ASCII.
-
-Với mỗi tên:
-
-1. Ghi số ký tự nhìn thấy.
-2. Tính UTF-8 byte length bằng `TextEncoder`.
-3. So sánh với giới hạn 28 bytes.
-4. Giải thích vì sao `string.length` không phải lúc nào cũng là phép đo đúng cho byte length.
-
-Chưa cần gửi transaction; chỉ kiểm thử hàm/logic validation.
-
-### Bài tập 3: Theo dấu `metadataToCip68`
-
-Chọn metadata có `name`, `description`, `image`, và thử truyền thêm một trường `author` do form nhập. Đọc builder và trả lời:
-
-1. Các key/value thông thường được mã hóa như thế nào?
-2. `author` cuối cùng lấy từ đâu?
-3. Vì sao trường `author` người dùng nhập bị loại?
-4. Datum có version ở đâu?
-5. Vì sao author hash cần được decode khác với metadata value dạng văn bản?
-
-### Bài tập 4: Đọc Mint builder theo pha
-
-Trong `MeshTxBuilder.mint`, tìm và ghi lại:
-
-| Pha | Vị trí/biến cần xác định |
-|---|---|
-| Lấy ví | UTxO, change address, collateral |
-| Guard | Tên rỗng, byte length, tên đã có |
-| Định danh | `assetNameHex`, reference unit, user unit |
-| Mint | Hai lượng token được tạo |
-| Outputs | Địa chỉ user và store |
-| Datum | Metadata cùng author |
-| Fee | Địa chỉ và quantity lovelace |
-| Signer | Payment key hash được yêu cầu |
-| Hoàn tất | Lời gọi trả unsigned transaction |
-
-Với mỗi pha, viết một câu mô tả nếu bước đó thất bại thì người dùng có thể thấy lỗi ở thời điểm nào.
-
-### Bài tập 5: So sánh Update trước/sau
-
-Lập bảng trước/sau một Update:
-
-| Thành phần | Trước | Sau |
-|---|---|---|
-| Reference UTxO |  |  |
-| Reference token |  |  |
-| Inline datum |  |  |
-| Author |  |  |
-| User token |  |  |
-| Transaction hash |  |  |
-
-Sau đó mô tả cách builder tìm đúng reference UTxO và vì sao giao dịch cần được dựng lại nếu UTxO đó đã stale.
-
-### Bài tập 6: Xử lý Burn theo checklist
-
-Giả sử người dùng nhấn Burn nhưng builder báo không tìm thấy reference token. Lập trình tự chẩn đoán theo thứ tự:
-
-1. Kiểm tra network.
-2. Kiểm tra issuer/payment key hash và policy ID.
-3. Kiểm tra asset name và encoding.
-4. Query store address và reference UTxO.
-5. Kiểm tra user token trong ví.
-6. Kiểm tra author, fee, funding UTxO và collateral.
-
-Với từng bước, nêu dữ liệu nào cần xem và kết luận nào chưa thể đưa ra chỉ dựa trên lỗi đó.
-
-### Bài tập 7: Phân biệt ba loại phí/ADA
-
-Tạo bảng phân biệt:
-
-- platform fee;
-- network transaction fee;
-- minimum ADA trong outputs;
-- collateral.
-
-Cho mỗi loại, trả lời:
-
-1. Ai nhận hoặc giữ giá trị đó?
-2. Nó xuất hiện ở đâu trong transaction?
-3. Nó có phải là cùng một khoản với ba loại còn lại không?
-4. Thiếu nó có thể gây lỗi ở bước nào?
-
-### Bài tập 8: Thiết kế trạng thái giao diện
-
-Thiết kế state machine UI cho Mint với ít nhất các trạng thái:
-
-- nhập dữ liệu;
-- đang build;
-- chờ ký;
-- người dùng từ chối;
-- đang submit;
-- đã submit/chờ xác nhận;
-- đã xác nhận;
-- lỗi.
-
-Vẽ chuyển trạng thái và ghi rõ sự kiện nào làm chuyển state. Nêu cách UI ngăn double-click trong lúc build/submit và cách hiển thị lỗi mà không báo thành công giả.
-
-### Bài tập 9: Điều tra tình huống “đã submit nhưng chưa thấy”
-
-Bạn nhận được transaction hash nhưng asset chưa hiện trong dashboard. Viết checklist có thứ tự để phân biệt:
-
-- transaction chưa được xác nhận;
-- indexer đang trễ;
-- frontend dùng sai policy ID;
-- asset unit bị tạo từ asset name encode khác;
-- parser không đọc được response metadata;
-- query đang gửi tới sai network.
-
-Mỗi mục cần có một nguồn dữ liệu để kiểm chứng, không kết luận dựa vào phỏng đoán.
-
-### Bài tập 10: Đọc test frontend
-
-Trong `src/tests/mesh.test.ts`, tìm các test liên quan tới:
-
-- tên asset rỗng;
-- tên UTF-8 vượt 28 bytes;
-- thiếu reference token;
-- encode/decode datum;
-- test tích hợp Preprod.
-
-Với mỗi nhóm, ghi rõ test nào chạy mặc định và test nào bị skip nếu chưa bật biến môi trường. Không chạy test tích hợp nếu chưa có ví Preprod chuyên dụng và cấu hình đúng.
-
-### Bài tập 11: Thực hành Mint trên Preprod
-
-Chỉ thực hiện nếu đã chuẩn bị ví test:
-
-1. Chọn asset name dành riêng cho lần thử.
-2. Kiểm tra metadata không chứa thông tin riêng tư.
-3. Xác nhận đúng Preprod và địa chỉ ví issuer.
-4. Mint và lưu transaction hash, policy ID, asset name.
-5. Đợi xác nhận, sau đó query metadata.
-6. So sánh datum hiển thị với metadata đã nhập.
-
-Nếu không có môi trường test, thay phần thực hành bằng mô phỏng bằng unit test; không dùng ví Mainnet để hoàn thành bài.
-
-### Bài tập 12: Thực hành Update và Burn có kiểm soát
-
-Trên asset test do chính ví của bạn tạo:
-
-1. Update một trường metadata.
-2. Xác nhận author không thay đổi.
-3. Query lại reference UTxO mới.
-4. Chỉ khi sẵn sàng kết thúc asset, kiểm tra kỹ cặp token và thực hiện Burn toàn phần.
-5. Xác nhận reference UTxO không còn và transaction history có giao dịch tương ứng.
-
-Nếu bỏ qua bước Burn để giữ asset test, hãy ghi rõ trong báo cáo rằng phần Burn được phân tích qua code/test thay vì gửi transaction.
-
-### Bài tập 13: Mô tả lỗi mà không lộ bí mật
-
-Soạn một báo cáo lỗi giả định gồm:
-
-- action và bước xảy ra lỗi;
-- network;
-- loại lỗi/thông báo;
-- policy ID hoặc transaction hash nếu phù hợp;
-- kết quả query;
-- các bước đã thử.
-
-Không đưa mnemonic, private key, seed phrase, API key hoặc dữ liệu cá nhân vào báo cáo. Ghi rõ những gì bạn chưa xác minh thay vì khẳng định nguyên nhân chưa có bằng chứng.
-
-### Sản phẩm cần hoàn thành
-
-Nộp sơ đồ data flow, bảng so sánh Mint/Update/Burn và một checklist chẩn đoán. Nếu có Preprod, đính kèm transaction hash và ảnh chụp metadata đã query; nếu không, đính kèm kết quả unit test cùng phần phân tích code. Không bao giờ đưa secret vào bài nộp.
+1. Theo dõi luồng `Mint` trong [`mesh.txbuilder.ts`](../frontend/src/txbuilders/mesh.txbuilder.ts): từ kiểm tra tên, tạo asset unit, mint cặp token, tạo datum, trả fee đến lời gọi `complete()`.
+2. Theo dõi luồng `Update` và `Burn`: xác định input/output/redeemer thay đổi, đồng thời phân biệt `unsigned transaction`, `signed transaction`, `submit` và `confirm`.
+3. Viết một checklist chẩn đoán cho lỗi “đã submit nhưng asset chưa xuất hiện”, bao gồm network, transaction hash, policy ID, store address, reference UTxO và độ trễ indexer.

@@ -557,6 +557,165 @@ Khi đọc action bất kỳ, điền bảng sau trước khi đọc hết code:
 | Identity token? | Giữ một | Giữ, hoặc burn nếu donor cuối | Burn |
 | Điều kiện thời gian? | Upper bound trước deadline | Lower bound sau deadline | Không kiểm tra deadline |
 
+## 10.1. Giải thích code Aiken từng đoạn
+
+### Đầu mint/spend: destructure transaction context
+
+Hai entry point nhận `Transaction` thay vì chỉ nhận tên action. Trong body, code thường đọc:
+
+```aiken
+let Transaction {
+  inputs,
+  outputs,
+  extra_signatories,
+  mint,
+  validity_range,
+  ..
+} = transaction
+```
+
+- `inputs` là seed hoặc campaign UTxO transaction đang tiêu.
+- `outputs` là campaign continuation, refund, payout hoặc output balancing.
+- `mint` là lượng identity token được mint hoặc burn.
+- `extra_signatories` là payment key hash đã ký.
+- `validity_range` là interval mà ledger đánh giá để áp dụng điều kiện thời gian.
+
+Khi đọc một predicate, hãy tự hỏi: giá trị đang lấy ở đâu, và predicate ấy đang chứng minh điều gì.
+
+### Helper `output_datum`: không tin datum do builder khai báo
+
+```aiken
+expect InlineDatum(raw) = out.datum
+expect datum: Datum = raw
+```
+
+Hai `expect` thực hiện hai việc khác nhau:
+
+1. Đầu tiên buộc datum của output là inline; datum hash hoặc datum dạng khác không bị đoạn code này chấp nhận.
+2. Thứ hai buộc dữ liệu giải mã thành đúng kiểu `Datum` gồm contributions, beneficiary, goal và deadline.
+
+Nếu một builder tự tạo object nhìn giống datum nhưng encode sai field thứ tự hoặc sai kiểu, helper sẽ fail thay vì dùng giá trị mặc định.
+
+### Mint `Create`: chứng minh seed, output và identity cùng transaction
+
+Nhánh `Create(seed)` tìm seed input:
+
+```aiken
+expect Some(_) = find_input(inputs, seed)
+```
+
+Không đủ để frontend nói “wallet đang có seed UTxO”; transaction phải thật sự tiêu đúng output reference trong redeemer.
+
+Sau đó code yêu cầu upper bound finite:
+
+```aiken
+expect Finite(upper_bound) = validity_range.upper_bound.bound_type
+```
+
+Upper bound bị so với deadline. Điều này không chứng minh đồng hồ máy người dùng; nó chứng minh transaction đã tuyên bố giới hạn thời gian mà campaign datum chấp nhận.
+
+Cuối cùng code lọc đúng một campaign output tại script address:
+
+```aiken
+expect [out] =
+  list.filter(
+    outputs,
+    fn(o) { o.address.payment_credential == Script(policy_id) },
+  )
+```
+
+Output này sau đó được đọc datum; datum phải có contributions rỗng, goal dương, beneficiary ký và deadline không muộn hơn transaction interval.
+
+Asset name phải khớp với hàm `campaign_id(seed)`, quantity mint bằng `1`, và cùng identity quantity `1` phải nằm trong campaign output.
+
+### Spend `Donate`: so state cũ, state mới và khoản ADA tăng
+
+Phần quan trọng nhất là delta lovelace:
+
+```aiken
+let delta = lovelace_of(out.value) - lovelace_in
+```
+
+Delta không lấy từ một field `donation_amount` do người dùng nhập. Nó được suy ra trực tiếp từ hai value: UTxO campaign trước và campaign output sau.
+
+Validator sau đó yêu cầu:
+
+- `upper_bound <= deadline`;
+- `delta > 0`;
+- output tiếp diễn nằm đúng script address;
+- identity token quantity vẫn bằng `1`;
+- mint field không mint/burn identity;
+- beneficiary, goal và deadline giữ nguyên;
+- `check_donate` xác nhận đúng một contribution thay đổi theo cùng delta.
+
+Nếu chỉ có một trong ba nhóm sai, một user action có thể được builder chuẩn bị nhưng transaction vẫn bị reject:
+
+```text
+Thời gian sai        → upper bound kiểm tra fail
+Quản lý state sai    → continuation/identity/datum kiểm tra fail
+Contribution sai     → check_donate kiểm tra fail
+```
+
+### Helper `check_donate`: đối chiếu từng entry
+
+Đầu tiên helper so hai danh sách từ đầu. Nếu hai cặp giống nhau, nó đệ quy và tiếp tục qua phần sau:
+
+```aiken
+if old_head == new_head {
+  check_donate(old_rest, new_rest, old_all, delta, signers)
+}
+```
+
+Khi gặp cặp đầu tiên khác nhau, helper buộc key không đổi và quantity mới trừ quantity cũ bằng đúng delta:
+
+```aiken
+old_key == new_key
+new_value - old_value == delta
+list.has(signers, new_key)
+```
+
+Phần sau `old_rest == new_rest` ngăn cùng một transaction sửa đồng thời hai contributor khác nhau.
+
+Trường hợp contributor mới được xử lý riêng: danh sách cũ đã hết, danh sách mới còn đúng một cặp, value bằng delta, key chưa có trong danh sách cũ và signer chứa key đó.
+
+### Spend `Reclaim`: contribution bị xóa và output refund
+
+Trước hết helper `find_removed(old, new)` phải trả đúng một entry bị xóa:
+
+- danh sách mới không thể chứa thêm entry mới;
+- thứ tự của các entry còn lại phải giữ nguyên;
+- không được xóa đồng thời nhiều contributor.
+
+Sau đó branch kiểm tra:
+
+```aiken
+lower_bound > datum_in.deadline
+total_in < datum_in.goal
+amount > 0
+list.has(extra_signatories, donor)
+```
+
+Nội dung `refund` bảo đảm có payout cho payment credential của donor ít nhất bằng `amount`. Phần `continuity` quyết định state sau:
+
+- Không có script output: donor cuối, identity token quantity phải là `-1`.
+- Một script output: identity giữ `1`, lovelace giảm đúng amount, beneficiary/goal/deadline giữ nguyên.
+
+Refund và campaign balance là hai điều kiện cần đọc riêng. Việc transaction balancing có thể tạo change không thay thế yêu cầu refund tối thiểu được validator xác nhận.
+
+### Spend `Withdraw`: payout và burn identity
+
+Nhánh Withdraw lấy beneficiary payment key hash từ datum, tìm output payout tới beneficiary rồi kiểm tra:
+
+```aiken
+total_in >= datum_in.goal
+list.has(extra_signatories, beneficiary_pkh)
+list.is_empty(script_outputs)
+lovelace_of(payout.value) >= lovelace_in
+minted_identity == -1
+```
+
+Không có datum mới vì campaign được đóng. Payout phải nhận toàn bộ lovelace từ campaign input, và transaction phải burn identity token thay vì tạo continuation.
+
 ## Thực hành nhanh trong lúc đọc bài
 
 1. Chạy `aiken check` và đọc tên từng test trước khi xem thân test.
@@ -571,144 +730,8 @@ Validator không tin tên action trong UI hay lời khai từ builder. Nó đọ
 
 ## 13. Bài tập cuối bài
 
-Các bài tập tập trung vào validator Aiken, state transition và test. Hãy chạy các test local trong thư mục on-chain; không cần gửi transaction Preprod để hoàn thành phần này.
+Hoàn thành ba bài ngắn sau:
 
-### Bài tập 1: Phân loại entry point
-
-Với mỗi hành động dưới đây, ghi entry point được kích hoạt, redeemer/action liên quan và mục tiêu của kiểm tra:
-
-| Hành động | Minting policy hay spending validator? | State có đổi không? |
-|---|---|---|
-| Tạo campaign |  |  |
-| Donate |  |  |
-| Reclaim khi còn contributor |  |  |
-| Reclaim contributor cuối |  |  |
-| Withdraw |  |  |
-
-Giải thích vì sao reclaim cuối cùng có thể cần cả kiểm tra spending lẫn mint/burn identity token.
-
-### Bài tập 2: Tính delta và so sánh datum
-
-Campaign input khóa 150 ADA. Một contributor mới donate 25 ADA; output script khóa 175 ADA. Datum mới có contributor đó với 25 ADA.
-
-1. Tính delta giữa script output và input.
-2. Nêu các trường datum phải giữ nguyên.
-3. Nêu signer cần có.
-4. Điều gì phải xảy ra nếu output tăng 25 ADA nhưng datum tăng 24 ADA?
-5. Điều gì phải xảy ra nếu datum tăng 25 ADA nhưng output chỉ tăng 24 ADA?
-
-### Bài tập 3: Đọc `check_donate`
-
-Theo dõi helper `check_donate` bằng hai tình huống:
-
-- contributor đã có entry và quantity tăng thêm đúng delta;
-- contributor chưa có entry và một cặp mới được thêm cuối danh sách.
-
-Với mỗi tình huống, ghi điều kiện key, quantity và signer. Sau đó giải thích vì sao helper trả false nếu không có entry nào thay đổi.
-
-### Bài tập 4: Thiết kế test âm cho Donate
-
-Chọn một vi phạm và viết test chỉ thay đổi đúng một chi tiết so với fixture hợp lệ:
-
-- contributor không ký;
-- delta bằng không;
-- delta âm;
-- beneficiary thay đổi;
-- goal thay đổi;
-- deadline thay đổi;
-- script output tăng khác số lượng trong datum.
-
-Chạy `aiken check`, sau đó ghi predicate trong validator chịu trách nhiệm từ chối test.
-
-### Bài tập 5: Thời điểm biên của validity range
-
-Với deadline D, phân tích các validity range sau theo điều kiện contract:
-
-1. Donate có upper bound bằng D.
-2. Donate có upper bound muộn hơn D.
-3. Reclaim có lower bound đúng bằng D.
-4. Reclaim có lower bound muộn hơn D.
-
-Ghi rõ hành động nào được chấp nhận theo điều kiện hiện tại và vì sao UI dùng `Date.now()` không phải nguồn xác thực thay thế.
-
-### Bài tập 6: Reclaim không phải donor cuối
-
-Datum cũ gồm Alice 10 ADA, Bob 20 ADA và Carol 15 ADA. Bob reclaim:
-
-1. Datum mới cần còn những entry nào?
-2. ADA trong script output giảm bao nhiêu?
-3. Bob phải nhận tối thiểu bao nhiêu?
-4. Identity token được giữ hay burn?
-5. Những tham số campaign nào phải giữ nguyên?
-
-### Bài tập 7: Reclaim donor cuối
-
-Giả sử datum chỉ còn Alice với 10 ADA. Sau khi Alice reclaim:
-
-1. Có continuing campaign output không?
-2. Identity token thay đổi thế nào?
-3. Vì sao validator cần kiểm tra số lượng bị burn?
-4. Builder đặt refund destination ở đâu?
-5. Deposit còn lại có đồng nghĩa với contribution refund không?
-
-Phân biệt logic refund được enforce bởi validator với cách builder/transaction balancing xử lý phần ADA còn lại.
-
-### Bài tập 8: Withdraw và giá trị payout
-
-Giả sử campaign đạt goal, nhưng script UTxO chứa cả deposit ban đầu và contributions:
-
-1. Beneficiary nào phải ký?
-2. Có continuing script output không?
-3. Payout cần so với phần contribution hay toàn bộ lovelace trong input?
-4. Identity token được giữ hay burn?
-5. Deadline có phải điều kiện Withdraw trong validator hiện tại không?
-
-### Bài tập 9: Phân biệt luật on-chain và kiểm tra builder
-
-Validator Donate hiện kiểm tra delta dương, signer, deadline và thay đổi contribution; builder còn từ chối nếu campaign đã đạt goal. Hãy:
-
-1. Giải thích vì sao đây là khác biệt quan trọng.
-2. Nêu rủi ro nếu coi kiểm tra builder là luật bảo vệ tiền.
-3. Đề xuất invariant on-chain để không cho Donate khi total trước transaction đã đạt goal.
-4. Đề xuất ba test: donation hợp lệ, vượt goal, donation sau khi goal đã đạt.
-
-Không sửa validator cho tới khi viết rõ cách xử lý donation làm tổng vừa đạt goal hoặc vượt goal.
-
-### Bài tập 10: Minting policy và seed
-
-Giải thích bằng transaction context:
-
-- seed reference cần có mặt trong inputs;
-- identity token name được gắn với seed;
-- cùng seed không thể bị tiêu hai lần;
-- campaign UTxO cần giữ một identity token;
-- vì sao identity token không phải là “tổng tiền gây quỹ”.
-
-### Bài tập 11: Đọc test Aiken
-
-Chọn một test thành công và một test bị từ chối trong file test. Với từng test:
-
-1. Ghi fixture input, datum, output, signer và validity range.
-2. Tìm đúng nhánh validator được gọi.
-3. Xác định một điều kiện khác nhau giữa hai giao dịch.
-4. Giải thích kết quả Boolean mong đợi.
-5. Đề xuất tên test thể hiện rõ hành vi nếu test hiện tại chưa đủ mô tả.
-
-### Bài tập 12: Checklist review một thay đổi validator
-
-Giả sử nhóm muốn cho phép beneficiary đổi địa chỉ sau khi campaign được tạo. Viết checklist các phần cần sửa:
-
-- datum/state;
-- redeemer/action;
-- chữ ký cần yêu cầu;
-- output continuation;
-- transaction builder;
-- parser và frontend;
-- test happy path;
-- test negative path.
-
-Nêu vì sao chỉ cập nhật form beneficiary là chưa đủ để triển khai thay đổi này an toàn.
-
-### Sản phẩm cần hoàn thành
-
-Nộp bảng invariant cho Donate, Reclaim và Withdraw; giải thích hai test Aiken; và đề xuất một negative test mới. Chạy `aiken check` trước khi kết luận test pass. Phần Preprod là tùy chọn, không bắt buộc cho Bài 2.
+1. Chọn `Create`, `Donate`, `Reclaim` hoặc `Withdraw`; lập bảng dữ liệu transaction được kiểm tra, predicate tương ứng và hậu quả khi vi phạm.
+2. Chạy `aiken check`, chọn một test hợp lệ và một negative test, giải thích handler được gọi và invariant được test bảo vệ.
+3. Vẽ state trước/sau của action đã chọn, ghi rõ campaign input, output/continuation, ADA, identity token, datum và signer.

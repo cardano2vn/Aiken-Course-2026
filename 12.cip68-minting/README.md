@@ -158,21 +158,13 @@ Các ràng buộc chính bao gồm:
 
 ## 💡 Bài tập Thực hành (Dành cho học viên)
 
-Dự án này là một ví dụ rất tốt để học về NFT metadata trên Cardano. Bạn có thể mở rộng hoặc hoàn thiện các phần sau:
+Sau khi đọc bài giảng, hoàn thành 3 bài ngắn sau:
 
-- Thêm validation cho asset name, media type, description, image URL
-- Tạo UI cho form mint NFT và hiển thị metadata dạng JSON
-- Xây dựng transaction builder cho `Mint`, `Update`, `Remove`, `Burn`
-- Tạo lớp dữ liệu TypeScript tương thích với CIP-68 metadata schema
-- Thêm tính năng metadata động dựa trên trạng thái NFT hoặc level / rarity
-- Tích hợp giao diện xem danh sách NFT theo wallet và policy
+1. Theo dõi code của một luồng `Mint` hoặc `Update` từ form đến validator.
+2. Chạy `aiken check` và giải thích một test hợp lệ cùng một test bị từ chối.
+3. Vẽ checklist dữ liệu cần kiểm tra trước khi gửi một giao dịch lên Preprod.
 
-Một số file bạn nên bắt đầu đọc:
-
-- `onchain/validators/mint.ak`
-- `onchain/validators/store.ak`
-- `frontend/src/txbuilders/mesh.txbuilder.ts`
-- `frontend/src/components/...`
+Phần mở rộng nâng cao có thể làm sau: thêm validation metadata, cải thiện trạng thái UI hoặc bổ sung test negative cho một invariant cụ thể.
 
 ## ✅ Kết luận
 

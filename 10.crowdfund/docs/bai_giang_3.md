@@ -737,6 +737,208 @@ Không nên chỉ lặp lại submit cùng unsigned transaction cũ vì input UT
 5. Vì sao reclaim tuần tự cần query state sau mỗi contributor?
 6. Nếu UI đã disable Donate nhưng ai đó tạo transaction thủ công, validator kiểm tra được những gì?
 
+## 12.1. Giải thích code off-chain từng nhóm
+
+### Wallet context: lấy dữ liệu mà wallet cho phép sử dụng
+
+`getWalletContext()` dùng ba lời gọi riêng:
+
+```ts
+const [changeAddress, utxos, collaterals] =
+  await Promise.all([
+    wallet.getChangeAddress(),
+    wallet.getUtxos(),
+    wallet.getCollateral(),
+  ]);
+```
+
+- `changeAddress` là nơi transaction builder yêu cầu coin selection đưa ADA thừa.
+- `utxos` là danh sách input ứng viên.
+- `collaterals` là UTxO mà ví gắn cho script evaluation/fee failure.
+
+Object kết quả không chứa private key. Server action không thể ký bằng dữ liệu trong `WalletContext`; nó chỉ dùng dữ liệu để dựng unsigned transaction.
+
+### Khởi tạo: tìm script và tạo policy/address
+
+Adapter đọc compiled validator trong `plutus.json`, parameterize spending/minting purpose và tạo policy ID, store address:
+
+```ts
+this.spendScriptCbor =
+  applyParamsToScript(this.spendCompileCode, []);
+this.policyId =
+  resolveScriptHash(this.mintScriptCbor, "V3");
+this.spendAddress =
+  serializePlutusScript(
+    this.spendScript,
+    undefined,
+    APP_NETWORK_ID,
+    false,
+  ).address;
+```
+
+Nếu frontend dùng compiled artifact khác artifact đã deploy, policy và script address có thể không khớp. Vì vậy build contract và đồng bộ `plutus.json` trước khi test.
+
+### Query campaign: lọc identity và decode datum
+
+`getCampaigns()` lấy UTxO tại script address rồi lọc asset thuộc policy:
+
+```ts
+const utxos =
+  await this.fetcher.fetchAddressUTxOs(this.spendAddress);
+
+const campaignUtxos = utxos.filter((utxo) =>
+  utxo.output.amount.some((asset) =>
+    asset.unit.startsWith(this.policyId) &&
+    asset.unit.length > this.policyId.length,
+  ),
+);
+```
+
+Sau đó code kiểm tra inline datum:
+
+```ts
+if (!utxo.output.plutusData) {
+  throw new Error(
+    "Campaign UTxO is missing its inline datum.",
+  );
+}
+```
+
+Campaign reference gồm `txHash + outputIndex`. Reference này thay đổi sau Donate hoặc Reclaim continuation. Identity asset nhận diện campaign; campaign reference xác định UTxO state cụ thể đang unspent.
+
+Datum được map theo 4 field:
+
+```text
+fields[0] = contributions
+fields[1] = beneficiary
+fields[2] = goal
+fields[3] = deadline
+```
+
+Parser kiểm tra map, address, integer và kiểu dữ liệu trước khi trả object cho UI. Đây là kiểm tra trải nghiệm và debug, không thay validator on-chain.
+
+### Create: seed và collateral là các UTxO khác nhau
+
+Builder chọn seed không trùng collateral:
+
+```ts
+const seed = utxos.find(({ input }) =>
+  input.txHash !== collateralRef.txHash ||
+  input.outputIndex !== collateralRef.outputIndex
+);
+```
+
+Nếu ví không có UTxO thứ hai ngoài collateral, action Create dừng sớm.
+
+Tiếp theo code:
+
+1. Serialize output reference seed.
+2. Hash serialized seed để tạo asset name.
+3. Tạo datum với contributions `Map()` rỗng.
+4. Mint identity quantity `1`.
+5. Tạo script output có campaign deposit và identity.
+6. Đặt upper bound theo deadline.
+7. Khai báo beneficiary signer.
+8. Chọn funding UTxO/collateral/change/network.
+
+`complete()` trả unsigned transaction. `requiredSignerHash` chỉ yêu cầu chữ ký; browser wallet mới hỏi người dùng ký.
+
+### Donate: query lại state rồi cộng đúng một contribution
+
+Builder query campaign theo reference vừa chọn:
+
+```ts
+const { utxo, datum } =
+  await this.findCampaign(campaignRef);
+```
+
+Nó lấy payment key hash của ví kết nối, tìm entry cũ và:
+
+- nếu có entry: quantity cũ cộng quantity mới;
+- nếu chưa có: append entry mới;
+- các entry khác không thay đổi.
+
+Script output được tạo bằng cách giữ identity và các asset hiện có nhưng cập nhật lovelace lên lượng cũ cộng donation:
+
+```ts
+const campaignAssets = utxo.output.amount.map((asset) =>
+  asset.unit === "lovelace"
+    ? {
+        ...asset,
+        quantity: String(
+          Number(asset.quantity) + quantity,
+        ),
+      }
+    : asset,
+);
+```
+
+Đoạn này làm state mới có hai phần nhất quán:
+
+- Datum ghi đúng contribution tăng.
+- Lovelace trong script output tăng đúng delta.
+
+Nếu campaign reference đã stale, `findCampaign()` có thể không tìm thấy UTxO. Builder phải dừng, query lại state mới và dựng transaction mới thay vì submit cùng unsigned transaction cũ.
+
+### Reclaim: tìm entry bị xóa và chọn tiếp diễn hay đóng
+
+Builder tìm entry theo payment key hash của ví:
+
+```ts
+const contribution = datum.contributions.find(
+  ({ paymentKeyHash }) =>
+    paymentKeyHash === walletPaymentKeyHash,
+);
+```
+
+Nếu có entry, code xóa entry đó khỏi datum và giảm lovelace script bằng quantity contribution.
+
+Có hai nhánh output:
+
+1. Còn contributor: tạo campaign continuation, giữ identity quantity `1`, tạo datum mới.
+2. Contributor cuối: không tạo campaign continuation và burn identity quantity `-1`.
+
+Builder dựng refund output tới ví contributor. Validator kiểm tra refund tối thiểu, signer và deadline; transaction builder chỉ tạo structure và tránh dựng sớm khi dữ liệu state không phù hợp.
+
+### Withdraw: beneficiary nhận toàn bộ lovelace campaign
+
+Builder kiểm tra ví đang kết nối có payment key hash trùng beneficiary trong datum:
+
+```ts
+if (
+  deserializeAddress(walletAddress).pubKeyHash !==
+  datum.beneficiaryPaymentKeyHash
+) {
+  throw new Error(
+    "Only campaign beneficiary can withdraw.",
+  );
+}
+```
+
+Sau đó transaction tiêu campaign UTxO, tạo payout tới beneficiary, không tạo script continuation và burn identity quantity `-1`.
+
+Payout được tính dựa trên toàn bộ lovelace trong campaign input, không chỉ campaign.goal hoặc một contribution riêng.
+
+### Từ unsigned đến submit
+
+Luồng client có ba giai đoạn rõ ràng:
+
+```ts
+const unsignedTx =
+  await serverAction(...);
+const signedTx =
+  await signTx(unsignedTx);
+const txHash =
+  await submitTx(signedTx);
+```
+
+- Server action/builder chỉ trả unsigned transaction.
+- Browser wallet dùng private key để tạo signed transaction.
+- Submit gửi signed transaction và trả transaction hash.
+- Ledger xác nhận sau; provider/indexer có thể phản ánh state chậm hơn.
+
+Sau submit, frontend không được coi campaign đã đổi chỉ vì nhận transaction hash. Hãy query lại campaign reference/asset/datum và kiểm tra transaction đã confirm.
+
 ## Tóm tắt
 
 Off-chain code điều phối dữ liệu và tạo transaction phù hợp với state hiện tại; wallet giữ quyền ký; provider cung cấp dữ liệu/evaluation; chain thực thi validator. Khi học một action, hãy luôn trace theo thứ tự:
@@ -755,190 +957,8 @@ Nếu một bước trong luồng này bị nhầm, transaction có thể bị t
 
 ## 13. Bài tập cuối bài
 
-Các bài tập tập trung vào off-chain, MeshJS, wallet và frontend. Bài thực hành gửi transaction chỉ được làm trên Preprod bằng ví test có tADA; không dùng ví Mainnet.
+Hoàn thành ba bài ngắn sau bằng code hoặc sơ đồ:
 
-### Bài tập 1: Vẽ flow của một action
-
-Vẽ flow đầy đủ cho Donate từ lúc người dùng bấm nút đến lúc danh sách campaign được làm mới:
-
-1. Component nào nhận thao tác?
-2. UI lấy campaign reference ở đâu?
-3. Builder query UTxO và datum thế nào?
-4. Builder tạo unsigned transaction gồm những thành phần gì?
-5. Ví ký ở bước nào?
-6. Submit trả về dữ liệu gì?
-7. Frontend query lại state mới bằng cách nào?
-
-Đánh dấu rõ các bước có thể lỗi và thành phần chịu trách nhiệm chính.
-
-### Bài tập 2: Chuyển đổi dữ liệu datum
-
-Đọc parser datum frontend và vẽ ánh xạ từ cấu trúc Plutus Data sang object TypeScript:
-
-| Vị trí trong datum | Ý nghĩa | Dạng object frontend |
-|---|---|---|
-| Contributions map |  |  |
-| Beneficiary |  |  |
-| Goal |  |  |
-| Deadline |  |  |
-
-Sau đó giải thích vì sao contribution key là payment key hash, còn UI có thể dựng thêm address để hiển thị.
-
-### Bài tập 3: Đổi đơn vị ở form Create
-
-Giả sử người dùng nhập goal 80 ADA, campaign deposit 2 ADA và deadline ngày mai:
-
-1. Goal cần đổi sang bao nhiêu lovelace trước khi vào builder?
-2. Deposit có được cộng vào goal hay total contributions không?
-3. Deadline do browser nhập ở đơn vị nào?
-4. Builder cần chuyển deadline sang đơn vị nào để thiết lập validity range?
-5. Campaign cần UTxO nào làm seed, funding và collateral?
-
-### Bài tập 4: Mô phỏng Create
-
-Viết checklist transaction Create theo thứ tự:
-
-- kiểm tra goal, deposit, deadline;
-- xác nhận beneficiary là public-key address;
-- xác nhận ví hiện tại là beneficiary theo flow builder;
-- chọn seed khác collateral;
-- mint một identity token;
-- tạo script output cùng datum rỗng;
-- giới hạn validity range theo deadline;
-- required signer, funding, collateral và network;
-- trả unsigned transaction.
-
-Giải thích mỗi bước nhằm tránh lỗi nào. Không cần gửi giao dịch để hoàn thành bài.
-
-### Bài tập 5: Mô phỏng Donate lần đầu và lần tiếp theo
-
-Campaign có Alice chưa từng góp. Alice donate 10 ADA, sau đó donate thêm 5 ADA:
-
-1. Lần đầu builder cần thêm entry nào vào datum?
-2. Lần hai builder cần cập nhật entry nào?
-3. Script UTxO tăng bao nhiêu sau từng giao dịch?
-4. Identity token có thay đổi không?
-5. Vì sao lần hai phải query state sau giao dịch đầu?
-6. Nếu Alice và Bob cùng dựng Donate trên cùng campaign reference, điều gì có thể xảy ra?
-
-### Bài tập 6: Mô phỏng Reclaim khi còn contributor
-
-Datum có Alice 10 ADA, Bob 20 ADA và Carol 15 ADA. Bob reclaim sau deadline:
-
-1. Builder tìm contribution của ai?
-2. Ví nào cần ký?
-3. Output refund tối thiểu là bao nhiêu?
-4. Campaign script output mới giữ lại bao nhiêu contribution?
-5. Datum mới có những entry nào?
-6. Identity token còn không?
-7. Reference nào phải dùng cho lượt Reclaim tiếp theo?
-
-### Bài tập 7: Mô phỏng Reclaim cuối cùng
-
-Giả sử Bob là contributor cuối:
-
-1. Builder có tạo continuing campaign output không?
-2. Identity token được xử lý thế nào?
-3. Ai nhận refund và cần chữ ký nào?
-4. Phần campaign deposit chưa được dùng xử lý ra sao trong transaction builder/change flow hiện tại?
-5. Vì sao không nên gọi phần deposit đó là contribution của Bob?
-
-Đối chiếu mô tả với builder và validator; phân biệt thứ được enforce on-chain với cách transaction balancing tạo change.
-
-### Bài tập 8: Mô phỏng Withdraw
-
-Campaign đã đạt goal. Hãy trace:
-
-1. Builder tính total từ trường nào?
-2. Làm thế nào xác nhận ví kết nối là beneficiary?
-3. Vì sao cần một UTxO funding riêng ngoài collateral?
-4. Payout được so với lượng ADA nào?
-5. Campaign UTxO và identity token kết thúc như thế nào?
-6. Nếu builder từ chối trước khi ví bật lên, lỗi đó khác gì validator reject sau khi submit?
-
-### Bài tập 9: Đọc code theo nhóm dữ liệu
-
-Chọn một method trong transaction builder và lập bảng:
-
-| Nhóm | Câu hỏi |
-|---|---|
-| Input | UTxO nào bị tiêu? |
-| State | Datum cũ được decode từ đâu? |
-| Redeemer | Validator được yêu cầu chạy action nào? |
-| Signer | Payment key hash nào được yêu cầu ký? |
-| Value | ADA/token tăng, giảm hay giữ nguyên? |
-| Output | Có continuing script output hay payout nào? |
-| Time | Validity range được giới hạn như thế nào? |
-| Completion | Builder trả unsigned transaction ở thời điểm nào? |
-
-### Bài tập 10: Xử lý stale campaign reference
-
-Giả sử Alice và Bob cùng query một campaign state. Alice donate trước và transaction được xác nhận; Bob sau đó submit transaction dựng từ reference cũ.
-
-1. Vì sao transaction Bob có thể bị từ chối?
-2. Vì sao không nên submit lại cùng transaction body nhiều lần?
-3. Builder cần query dữ liệu nào trước khi dựng giao dịch mới?
-4. UI nên hiển thị thông báo thế nào để người dùng hiểu cần refresh/retry?
-5. Tại sao xung đột UTxO là đặc tính cần thiết kế UX, không chỉ là lỗi provider?
-
-### Bài tập 11: Thiết kế trạng thái giao diện
-
-Vẽ trạng thái UI cho action Donate:
-
-- sẵn sàng;
-- đang query/build;
-- chờ ký;
-- người dùng từ chối ký;
-- đang submit;
-- đã submit, chờ confirm;
-- đã confirm và refresh;
-- lỗi.
-
-Ghi sự kiện chuyển trạng thái và giải thích cách tránh double-click khi transaction đang build hoặc submit.
-
-### Bài tập 12: Chẩn đoán lỗi theo tầng
-
-Phân loại mỗi triệu chứng dưới đây thành UI, adapter, builder, wallet, provider/indexer, validator hoặc ledger. Có thể có nhiều tầng liên quan, nhưng hãy chọn bước điều tra đầu tiên:
-
-1. Goal nhập là 0.
-2. Builder báo không có seed khác collateral.
-3. Ví yêu cầu chuyển sang Preprod.
-4. Reclaim báo chưa qua deadline.
-5. Submit có hash nhưng danh sách campaign chưa cập nhật.
-6. Datum mới ghi contribution khác lượng ADA delta.
-7. Withdraw không có UTxO funding riêng cho phí.
-
-Với từng trường hợp, nêu bằng chứng cần lấy trước khi kết luận.
-
-### Bài tập 13: Kiểm thử an toàn
-
-Chạy test local và ghi lại:
-
-- lệnh test on-chain;
-- lệnh test frontend;
-- test nào kiểm tra parser;
-- test nào kiểm tra builder;
-- test nào là integration trên Preprod và vì sao không chạy mặc định.
-
-Nếu thay đổi contract, nêu artifact nào cần build và đồng bộ trước khi frontend dùng contract mới.
-
-### Bài tập 14: Thực hành Preprod có kiểm soát
-
-Chỉ làm phần này nếu đã có ví test riêng và cấu hình đúng provider:
-
-1. Tạo campaign nhỏ với deadline đủ xa để thực hành.
-2. Lưu transaction hash và kiểm tra datum/identity token trên explorer.
-3. Donate từ hai payment key hash khác nhau.
-4. Xác nhận datum cập nhật và amount script tăng đúng.
-5. Tùy chọn thực hành Reclaim sau deadline hoặc Withdraw ở campaign riêng.
-6. Query lại state sau mỗi transaction trước khi tạo transaction tiếp theo.
-
-Nếu không muốn chờ deadline, hãy phân tích nhánh Reclaim bằng Aiken test thay vì sửa đồng hồ hoặc thử vượt validity range.
-
-### Bài tập 15: Báo cáo lỗi không chứa secret
-
-Viết một bug report mẫu gồm action, network, giai đoạn xảy ra lỗi, transaction hash nếu có, campaign reference, thông báo lỗi và các bước đã thử. Không ghi mnemonic, private key, seed phrase hoặc API key.
-
-### Sản phẩm cần hoàn thành
-
-Nộp sơ đồ flow Donate, bảng so sánh input/output của Donate-Reclaim-Withdraw và checklist chẩn đoán một lỗi. Nếu có thực hành Preprod, kèm transaction hash và ảnh chụp state sau query; nếu không, nộp kết quả test local cùng phân tích transaction builder.
+1. Theo dõi luồng `Create` hoặc `Donate` trong [mesh.txbuilder.ts](../frontend/src/txbuilders/mesh.txbuilder.ts): input, datum, output, signer, validity range, collateral và lời gọi `complete()`.
+2. Theo dõi luồng `Reclaim` hoặc `Withdraw`: xác định campaign UTxO bị tiêu, refund/payout output, identity token giữ hay burn, và datum tiếp diễn có tồn tại không.
+3. Viết checklist chẩn đoán cho lỗi "đã submit nhưng campaign chưa cập nhật", bao gồm transaction hash, confirmation, campaign reference, identity asset, provider/indexer và cache UI.
