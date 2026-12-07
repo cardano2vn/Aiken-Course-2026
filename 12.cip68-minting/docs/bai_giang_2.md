@@ -1,22 +1,16 @@
-# Bài 2: On-chain code và cơ chế minting NFT
-
-## Mục tiêu bài học
-
-Sau bài này, học viên có thể:
-
-1. Đọc cấu trúc validator Plutus V3 có cả handler `mint` và `spend`.
-2. Theo dõi cách policy ID được dùng để định danh store address và bộ token.
-3. Giải thích các helper `user_name_of`, `paid_platform_fee`, `author_of`, `split_pair`.
-4. Liệt kê điều kiện của `Mint`, `Burn`, `Update` và `Remove`.
-5. Hiểu cách `expect` làm transaction thất bại khi dữ liệu không đúng dạng mong đợi.
-6. Dùng test Aiken để phân biệt happy path với negative path.
-7. Phân biệt invariant on-chain với các bước tiện ích chỉ tồn tại ở frontend/builder.
+# Bài 2: On-chain code và các điều kiện của CIP-68 Minting
 
 Video đi kèm: [Building with Aiken - Bài 12.2: On-chain Code & Cơ chế Minting NFT](https://www.youtube.com/watch?v=xVhcwzNar0Y&t=35s).
 
-## 1. Validator có hai mục đích
+Bài này đọc validator từ transaction context đến từng nhánh redeemer. Mục tiêu không phải ghi nhớ từng dòng Aiken, mà hiểu contract lấy dữ liệu nào từ transaction, mỗi điều kiện đang bảo vệ invariant nào, và test chứng minh điều gì. Mã nguồn chính là [`contract.ak`](../onchain/validators/contract.ak); test nằm tại [`tests/contract.ak`](../onchain/validators/tests/contract.ak).
 
-Trong [`contract.ak`](../onchain/validators/contract.ak), cùng một validator `cip68_store` có hai handler:
+## Mục tiêu bài học
+
+Sau bài này, học viên có thể giải thích sự khác nhau giữa minting purpose và spending purpose, đọc các helper xử lý token name/fee/datum, diễn giải điều kiện Mint, Burn, Update và Remove, hiểu các điểm thất bại của `expect`, và đối chiếu test dương/âm với predicate tương ứng. Bài cũng nhấn mạnh ranh giới: builder chuẩn bị transaction, nhưng validator chỉ chấp nhận những điều kiện nó tự kiểm tra từ context.
+
+## 1. Validator, purpose và dữ liệu transaction
+
+Validator `cip68_store` có ba tham số:
 
 ```aiken
 validator cip68_store(
@@ -24,8 +18,12 @@ validator cip68_store(
   issuer: VerificationKeyHash,
   platform_address: Address,
 ) {
-  mint(redeemer: MintRedeemer, policy_id: PolicyId, transaction: Transaction) {
-    // kiểm tra mint/burn token theo policy_id
+  mint(
+    redeemer: MintRedeemer,
+    policy_id: PolicyId,
+    transaction: Transaction,
+  ) {
+    // Điều kiện khi mint/burn tài sản dưới policy này
   }
 
   spend(
@@ -34,37 +32,67 @@ validator cip68_store(
     output_reference: OutputReference,
     transaction: Transaction,
   ) {
-    // kiểm tra update/remove store UTxO
+    // Điều kiện khi tiêu một store UTxO
   }
 }
 ```
 
-- `mint` được gọi khi transaction thay đổi lượng token thuộc policy này.
-- `spend` được gọi khi transaction tiêu một UTxO tại store script.
+Các tham số cố định theo script instance:
 
-Một giao dịch Burn hợp lệ cần phối hợp cả hai: mint handler xác nhận hai token được burn, còn spend handler xác nhận store UTxO bị remove bởi author và đã trả phí.
-
-Ba tham số validator có ý nghĩa:
-
-| Tham số | Dùng để |
+| Tham số | Ý nghĩa |
 |---|---|
-| `platform_fee` | Mức fee tối thiểu của mỗi action yêu cầu fee |
-| `issuer` | Xác minh chữ ký issuer lúc Mint và author của datum ban đầu |
-| `platform_address` | Xác minh người nhận platform fee |
+| `platform_fee` | Số lovelace tối thiểu cần trả cho platform |
+| `issuer` | Payment key hash của issuer được dùng ở Mint |
+| `platform_address` | Địa chỉ phải nhận platform fee |
 
-## 2. Bốn helper làm rõ invariant
+Hai handler được chạy ở hai purpose khác nhau:
 
-### 2.1. Suy ra user token từ reference name
+- `mint` chạy khi transaction thay đổi lượng token thuộc `policy_id`. Handler kiểm tra cặp asset name và quantity đang được mint hoặc burn.
+- `spend` chạy khi transaction tiêu một UTxO được khóa tại store script. Handler kiểm tra datum cũ, author, redeemer và output tiếp diễn hoặc điều kiện xóa.
+
+Một transaction có thể kích hoạt nhiều purpose cùng lúc. Đặc biệt, Burn/Remove cần cả hai: minting purpose `Burn` xác minh cặp token bị đốt; spending purpose `Remove` xác minh record store bị tiêu, author ký và fee được trả. Chỉ kiểm tra một handler là chưa đủ để kết luận transaction hoàn chỉnh đạt toàn bộ luật.
+
+### Transaction context là dữ liệu có thẩm quyền
+
+Validator không nhận lời giải thích tự do từ frontend như “đây là asset Alice muốn cập nhật”. Nó nhận transaction context và kiểm tra:
+
+- `inputs`: UTxO bị tiêu;
+- `outputs`: UTxO mới được tạo;
+- `mint`: token được tạo hoặc đốt;
+- `extra_signatories`: các payment key hash có chữ ký;
+- `datum`: dữ liệu gắn với store input;
+- `redeemer`: action được yêu cầu;
+- `output_reference`: input cụ thể đang kích hoạt spend validator.
+
+Đây là ranh giới tin cậy cốt lõi. Frontend có thể ẩn nút; builder có thể từ chối dựng transaction; nhưng contract không thể dựa vào việc client đã làm các kiểm tra ấy. Contract phải tự xác minh những invariant quan trọng từ context.
+
+---
+
+## 2. Helper functions và cách chúng định nghĩa invariant
+
+Các helper trong đầu [`contract.ak`](../onchain/validators/contract.ak) gom những phép kiểm tra được dùng ở nhiều nhánh. Hiểu helper trước sẽ giúp phần Mint/Update/Remove dễ đọc hơn.
+
+### Ghép cặp tên user/reference
 
 ```aiken
 fn user_name_of(reference_name: AssetName) -> AssetName {
-  bytearray.concat(cip68.prefix_222, bytearray.drop(reference_name, 4))
+  bytearray.concat(
+    cip68.prefix_222,
+    bytearray.drop(reference_name, 4),
+  )
 }
 ```
 
-Hàm giữ nguyên phần hậu tố sau 4 byte prefix của reference name rồi ghép prefix user token. Nó thao tác trên byte array; con số `4` ở đây không phải “bỏ 4 ký tự Unicode”. Nhờ vậy validator xác định user token nào đi cùng reference token mà không dựa vào tên gần giống.
+Hàm giữ hậu tố của reference name sau khi bỏ bốn byte prefix, rồi ghép prefix `222`. Ví dụ khái niệm:
 
-### 2.2. Kiểm tra platform fee
+```text
+reference name: 100 + suffix
+user name:      222 + suffix
+```
+
+Con số `4` là thao tác trên byte array, không phải bỏ bốn ký tự Unicode. Điều cần bảo đảm là hai token cùng một hậu tố logic; chỉ giống prefix thôi chưa đủ để chứng minh chúng là một cặp.
+
+### Kiểm tra platform fee
 
 ```aiken
 fn paid_platform_fee(
@@ -74,27 +102,42 @@ fn paid_platform_fee(
 ) -> Bool {
   list.any(
     outputs,
-    fn(o) { o.address == platform_address && lovelace_of(o.value) >= fee },
+    fn(o) {
+      o.address == platform_address
+        && lovelace_of(o.value) >= fee
+    },
   )
 }
 ```
 
-Fee hợp lệ nếu có **ít nhất một output** đến đúng platform address và lượng lovelace của output đó không nhỏ hơn fee. Helper không cộng dồn nhiều output nhỏ; một giao dịch cần thỏa đúng predicate đang viết.
+Predicate yêu cầu có ít nhất một output thỏa đồng thời hai điều kiện:
 
-### 2.3. Lấy author từ inline datum
+1. Địa chỉ output bằng đúng `platform_address`.
+2. Lượng lovelace trong output đó lớn hơn hoặc bằng `fee`.
+
+Helper không cộng nhiều output nhỏ lại. Ví dụ, hai output cùng tới platform, mỗi output có một nửa mức fee, không thỏa predicate nếu không output riêng lẻ nào đạt ngưỡng. Output có đủ tiền nhưng gửi sai địa chỉ cũng không hợp lệ.
+
+### Lấy author từ inline datum
 
 ```aiken
 fn author_of(output: Output) -> VerificationKeyHash {
   expect InlineDatum(data) = output.datum
   expect metadatum: CIP68 = data
-  expect author: VerificationKeyHash = cip68.get(metadatum, author_key)
+  expect author: VerificationKeyHash =
+    cip68.get(metadatum, author_key)
   author
 }
 ```
 
-Ba `expect` khẳng định lần lượt: datum phải là inline datum, phải giải mã đúng kiểu CIP68, và map phải có `author` đúng kiểu hash. Nếu một bước không khớp thì evaluation thất bại thay vì mặc định author rỗng.
+Đây là chuỗi ba khẳng định:
 
-### 2.4. Chuẩn hóa thứ tự cặp
+1. Output phải có inline datum.
+2. Datum phải giải mã đúng thành kiểu `CIP68`.
+3. Metadata phải có khóa `author` với giá trị kiểu `VerificationKeyHash`.
+
+Nếu một bước không khớp, `expect` làm evaluation thất bại. Contract không thay datum thiếu/sai bằng author mặc định. Vì thế builder phải encode datum theo đúng schema; chỉ gửi một object nhìn giống JSON là chưa đủ.
+
+### Chuẩn hóa thứ tự cặp
 
 ```aiken
 fn split_pair(
@@ -109,74 +152,139 @@ fn split_pair(
 }
 ```
 
-Thứ tự các token trong dictionary mint không được dùng làm giả định. `split_pair` đặt token reference ở trước, user token ở sau; sau đó `names_valid` kiểm tra prefix và quan hệ hậu tố.
+Danh sách token trong mint value không nên được diễn giải theo thứ tự mà builder gọi `.mint()`. `split_pair` đặt reference pair trước, user pair sau, rồi `names_valid` xác minh prefix và quan hệ hậu tố. Helper chuẩn hóa vị trí; nó không tự chứng minh token name hợp lệ.
 
-## 3. Mint: chỉ chấp nhận đúng một cặp
+### `expect` và hai loại điều kiện
 
-Mint handler bắt đầu bằng việc lấy các asset được mint dưới `policy_id` hiện tại:
+Trong Aiken, các câu lệnh như:
 
 ```aiken
-let own_tokens = mint |> tokens(policy_id) |> dict.to_pairs
 expect [first, second] = own_tokens
-let (ref_pair, user_pair) = split_pair(first, second)
-let Pair(ref_name, ref_qty) = ref_pair
-let Pair(user_name, user_qty) = user_pair
-let store_address = address.from_script(policy_id)
+expect Some(store_output) = ...
+expect InlineDatum(data) = output.datum
 ```
 
-`expect [first, second]` quan trọng: transaction phải tạo đúng hai asset name dưới policy hiện tại, không được lén mint thêm asset thứ ba trong cùng policy. Sau đó validator xác nhận:
+là điều kiện cấu trúc. Nếu dữ liệu không đúng hình dạng được mong đợi, validator không tiếp tục như thể đã tìm thấy giá trị hợp lệ.
+
+Sau đó các biểu thức Boolean như `ref_qty == 1` hoặc `author == issuer` là điều kiện nội dung. Một transaction chỉ hợp lệ khi cả hình dạng lẫn nội dung đều thỏa. Datum author đúng nhưng không phải inline datum vẫn thất bại; inline datum đúng kiểu nhưng author khác issuer cũng thất bại.
+
+---
+
+## 3. Mint và Burn ở minting purpose
+
+### Phần chung: chỉ xét token thuộc policy hiện tại
+
+Handler mint lấy context cần thiết:
+
+```aiken
+let Transaction {
+  inputs,
+  outputs,
+  extra_signatories,
+  mint,
+  ..
+} = transaction
+```
+
+Sau đó lọc mint field về policy đang được kiểm tra:
+
+```aiken
+let own_tokens =
+  mint
+    |> tokens(policy_id)
+    |> dict.to_pairs
+
+expect [first, second] = own_tokens
+```
+
+Lọc theo `policy_id` nghĩa là validator chỉ xét những asset do policy instance này quản lý. `expect [first, second]` yêu cầu đúng hai entry asset name trong mint field dưới policy. Nếu chỉ có một entry hoặc có thêm entry thứ ba, destructuring thất bại.
+
+Tiếp theo:
+
+```aiken
+let (ref_pair, user_pair) =
+  split_pair(first, second)
+
+let Pair(ref_name, ref_qty) = ref_pair
+let Pair(user_name, user_qty) = user_pair
+
+let store_address =
+  address.from_script(policy_id)
+```
+
+Validator chuẩn hóa hai entry, lấy name và quantity, rồi xác định store address từ policy ID theo thiết kế của module.
+
+Predicate tên:
 
 ```aiken
 let names_valid =
   and {
-    bytearray.starts_with(ref_name, cip68.prefix_100),
-    bytearray.starts_with(user_name, cip68.prefix_222),
+    bytearray.starts_with(
+      ref_name,
+      cip68.prefix_100,
+    ),
+    bytearray.starts_with(
+      user_name,
+      cip68.prefix_222,
+    ),
     user_name == user_name_of(ref_name),
   }
 ```
 
-Trong nhánh `Mint`, validator tìm store output mang đúng reference token:
+Điều này đòi hỏi reference name có prefix `100`, user name có prefix `222`, và hậu tố sau prefix phải tương ứng. Hai token đều có prefix đúng nhưng suffix khác nhau vẫn không tạo thành một cặp hợp lệ.
+
+### Nhánh Mint
+
+Nhánh Mint tìm store output mang reference token quantity `1` tại địa chỉ store:
 
 ```aiken
-Mint -> {
-  expect Some(store_output) =
-    list.find(
-      outputs,
-      fn(o) {
-        o.address == store_address && quantity_of(
+expect Some(store_output) =
+  list.find(
+    outputs,
+    fn(o) {
+      o.address == store_address
+        && quantity_of(
           o.value,
           policy_id,
           ref_name,
         ) == 1
-      },
-    )
-  and {
-    names_valid,
-    ref_qty == 1,
-    user_qty == 1,
-    tx.verify_signature(extra_signatories, issuer),
-    author_of(store_output) == issuer,
-    paid_platform_fee(outputs, platform_fee, platform_address),
-  }
+    },
+  )
+```
+
+Sau khi tìm được output, validator yêu cầu:
+
+```aiken
+and {
+  names_valid,
+  ref_qty == 1,
+  user_qty == 1,
+  tx.verify_signature(extra_signatories, issuer),
+  author_of(store_output) == issuer,
+  paid_platform_fee(
+    outputs,
+    platform_fee,
+    platform_address,
+  ),
 }
 ```
 
-Điều kiện có thể đọc thành checklist:
+Đọc như checklist:
 
-1. Có đúng một reference và một user asset dưới policy đang xét.
-2. Reference có prefix CIP-68 `100`, user có prefix `222`.
-3. Phần tên phía sau prefix khớp nhau.
-4. Mint đúng quantity `1` cho mỗi token.
-5. Có store output tại địa chỉ suy ra từ policy ID, chứa reference token quantity `1`.
-6. Issuer parameter đã ký transaction.
-7. Datum store ghi đúng issuer làm author.
-8. Có output trả platform fee hợp lệ.
+1. Mint field dưới policy có đúng hai asset entry.
+2. Hai asset tạo thành một cặp `100/222` có cùng hậu tố.
+3. Reference token được mint đúng `+1`.
+4. User token được mint đúng `+1`.
+5. Có store output đúng địa chỉ, giữ đúng reference token.
+6. Issuer parameter có chữ ký trong `extra_signatories`.
+7. Datum store là inline CIP-68 có author bằng issuer.
+8. Có một platform output đúng address với ít nhất mức fee yêu cầu.
 
-`expect Some(store_output)` cũng là một điều kiện bắt buộc, không chỉ là thao tác tìm kiếm. Nếu output không tồn tại hoặc không khớp, nhánh Mint không thể tiếp tục thành công.
+`list.find()` tìm một output thỏa điều kiện địa chỉ và quantity. Sau đó `author_of()` đọc datum của output được chọn. Validator không lấy author từ form hoặc từ một trường do builder khai báo riêng; nó đọc giá trị từ output transaction thực tế.
 
-## 4. Burn: kiểm tra cặp và store input
+### Nhánh Burn của minting purpose
 
-Nhánh minting policy `Burn` yêu cầu:
+Burn yêu cầu:
 
 ```aiken
 Burn ->
@@ -187,429 +295,253 @@ Burn ->
     list.any(
       inputs,
       fn(i) {
-        i.output.address == store_address && quantity_of(
-          i.output.value,
-          policy_id,
-          ref_name,
-        ) == 1
+        i.output.address == store_address
+          && quantity_of(
+            i.output.value,
+            policy_id,
+            ref_name,
+          ) == 1
       },
     ),
   }
 ```
 
-Ở handler này, validator xác nhận cặp token có quantity `-1` và transaction có input store chứa đúng reference token. Kiểm tra author và fee nằm ở `spend` branch `Remove`; vì store input là script input, giao dịch phải vượt qua kiểm tra spend tương ứng nữa.
+Nhánh này kiểm tra cặp token có đúng name relationship, cả hai quantity đều `-1`, và transaction có input tại store address chứa reference token quantity `1`.
 
-### Điểm dễ nhầm: ai phải sở hữu user token?
+Burn handler không tự kiểm tra author signature hoặc platform fee trong nhánh này. Chúng được kiểm tra ở spend handler `Remove`, vì transaction Remove cũng tiêu store UTxO. Đây là lý do phải đọc đồng thời hai purpose khi phân tích Burn toàn phần.
 
-Ledger yêu cầu transaction có đủ user token trong inputs để cân bằng việc burn. Nhưng **không nên diễn giải** nhánh policy Burn như một quy tắc “author phải là người đang giữ user token”: điều kiện đó không được so sánh trực tiếp trong nhánh này. Builder `burn` query UTxO của ví kết nối và yêu cầu tổng user token bằng `1`; UI cũng kiểm tra author trước khi gọi action. Đây là kiểm tra phía ứng dụng. On-chain, các điều kiện được thấy rõ là author ký ở `Remove`, burn đủ cặp và tiêu store UTxO.
+### Người giữ user token và author là hai khái niệm
 
-## 5. Spend handler: nhận diện đúng store state
+Ledger cần có user token trong inputs để cân bằng việc burn quantity `-1`. Tuy nhiên minting purpose không so sánh địa chỉ sở hữu user token với author trong datum. Builder hiện kiểm tra tổng user token trong ví đang kết nối bằng `1`; UI cũng có thể giới hạn action theo author. Những kiểm tra đó hỗ trợ flow ứng dụng, không nên mô tả nhầm thành một predicate on-chain nếu không thấy predicate ấy trong validator.
 
-Spend handler bắt đầu bằng việc yêu cầu datum, tìm input đúng theo `output_reference`, lấy policy ID từ script credential và buộc store input có đúng một reference token:
+Quy tắc on-chain có thể xác minh từ code là:
+
+- Burn handler kiểm tra pair, quantity âm và store input phù hợp.
+- Remove handler kiểm tra author ký, cặp token bị burn và fee.
+- Ledger kiểm tra transaction có đủ tài sản đầu vào để cân bằng mint âm.
+
+---
+
+## 4. Spend purpose: nhận diện state, Update và Remove
+
+### Xác định input đang được tiêu
+
+Spend handler nhận `datum`, `redeemer`, `output_reference` và transaction. Trước tiên nó yêu cầu datum, tìm input tương ứng rồi lấy policy từ payment credential của địa chỉ:
 
 ```aiken
 expect Some(metadatum) = datum
-expect Some(own_input) = find_input(inputs, output_reference)
+
+let Transaction {
+  inputs,
+  outputs,
+  extra_signatories,
+  mint,
+  ..
+} = transaction
+
+expect Some(own_input) =
+  find_input(inputs, output_reference)
+
 let script_address = own_input.output.address
-expect Script(policy_id) = script_address.payment_credential
-expect [Pair(ref_name, 1)] =
-  own_input.output.value |> tokens(policy_id) |> dict.to_pairs
-expect author: VerificationKeyHash = cip68.get(metadatum, author_key)
+
+expect Script(policy_id) =
+  script_address.payment_credential
 ```
 
-Qua các dòng này, validator không lấy reference token từ một tham số tùy ý của frontend; nó xác định input đang tiêu, script address và token trong chính input. `expect [Pair(ref_name, 1)]` loại trường hợp input có thiếu, thừa hoặc chứa nhiều token thuộc policy đó.
+`output_reference` định danh chính xác UTxO đang kích hoạt validator. Validator không tin một policy ID tùy ý do frontend gửi; nó đọc credential từ địa chỉ của input thực tế.
 
-## 6. Update: state tiếp diễn, author bất biến
+Sau đó contract buộc input chứa đúng một reference token quantity `1` dưới policy đó:
 
-Nhánh `Update` ràng buộc số script input và output:
+```aiken
+expect [Pair(ref_name, 1)] =
+  own_input.output.value
+    |> tokens(policy_id)
+    |> dict.to_pairs
+
+expect author: VerificationKeyHash =
+  cip68.get(metadatum, author_key)
+```
+
+Nếu input không có token thuộc policy, có quantity khác `1`, hoặc có nhiều token entry thuộc policy, `expect` thất bại. Author được lấy từ datum của chính store input.
+
+### Nhánh Update
 
 ```aiken
 Update -> {
   let script_inputs =
-    list.count(inputs, fn(i) { i.output.address == script_address })
+    list.count(
+      inputs,
+      fn(i) {
+        i.output.address == script_address
+      },
+    )
+
   expect [new_output] =
-    list.filter(outputs, fn(o) { o.address == script_address })
+    list.filter(
+      outputs,
+      fn(o) {
+        o.address == script_address
+      },
+    )
+
   and {
     script_inputs == 1,
     tx.verify_signature(extra_signatories, author),
-    quantity_of(new_output.value, policy_id, ref_name) == 1,
+    quantity_of(
+      new_output.value,
+      policy_id,
+      ref_name,
+    ) == 1,
     author_of(new_output) == author,
-    paid_platform_fee(outputs, platform_fee, platform_address),
+    paid_platform_fee(
+      outputs,
+      platform_fee,
+      platform_address,
+    ),
   }
 }
 ```
 
-- Chỉ có một script input ở store address để action xử lý một record.
-- Phải có đúng một output tiếp diễn tại script address.
-- Author của datum cũ ký.
-- Reference token vẫn nằm trong output mới với quantity `1`.
-- Datum mới tiếp tục ghi đúng author cũ.
-- Platform nhận đủ fee.
+Các điều kiện nói rõ state transition được phép:
 
-Điều này ngăn đổi author trong lúc update. Tuy nhiên, code không so sánh toàn bộ metadata cũ và mới để buộc “chỉ đúng một field cụ thể thay đổi”; author cùng reference token là những bất biến được kiểm tra rõ ở đây.
+1. Transaction chỉ có một input tại script address đang xử lý.
+2. Danh sách output tại cùng địa chỉ phải có đúng một phần tử, được bind vào `new_output`.
+3. Author từ datum cũ phải ký.
+4. Continuation giữ reference token với quantity `1`.
+5. Datum của output mới phải là inline CIP-68 và có author bằng author cũ.
+6. Có platform output đủ fee.
 
-## 7. Remove: author ký và burn đủ hai token
+Điều này thực hiện continuation: UTxO cũ bị tiêu, output mới trở thành record hiện hành. Contract ràng buộc những thuộc tính được ghi rõ trong predicate; nó không so sánh toàn bộ metadata cũ và mới để giới hạn chỉ một field được thay đổi. Nếu requirement sản phẩm là “không đổi name” hoặc “chỉ được cập nhật image”, cần viết invariant on-chain riêng và có test riêng.
+
+Điều kiện `script_inputs == 1` cùng với `expect [new_output]` cũng giới hạn transaction chỉ xử lý một script input và một output tiếp diễn tại địa chỉ này. Không nên bỏ qua các điều kiện hình dạng này khi đọc nhánh Update.
+
+### Nhánh Remove
 
 ```aiken
 Remove -> {
   let user_name = user_name_of(ref_name)
+
   and {
     tx.verify_signature(extra_signatories, author),
     quantity_of(mint, policy_id, ref_name) == -1,
     quantity_of(mint, policy_id, user_name) == -1,
-    paid_platform_fee(outputs, platform_fee, platform_address),
+    paid_platform_fee(
+      outputs,
+      platform_fee,
+      platform_address,
+    ),
   }
 }
 ```
 
-Remove tiêu store UTxO (nên reference token không còn được giữ tại store), yêu cầu author ký, burn reference token và user token, đồng thời trả phí. Không có output store continuation trong nhánh này; nếu vẫn giữ reference token thì hành động không còn là remove đúng theo flow thiết kế.
+Handler Remove được kích hoạt khi store UTxO bị tiêu. Vì vậy datum cũ vẫn có thể được dùng để lấy author. Nhánh này yêu cầu author ký, mint field đốt đúng reference và user token mỗi loại `-1`, đồng thời trả phí.
 
-## 8. Đọc test Aiken như một bảng đặc tả
+Không có store continuation được yêu cầu ở nhánh Remove. Nếu transaction chỉ tiêu store UTxO nhưng không burn một trong hai token, điều kiện quantity tương ứng thất bại. Nếu burn token mà không tiêu reference store input, minting purpose Burn không tìm được input store phù hợp.
 
-Các test ở [`tests/contract.ak`](../onchain/validators/tests/contract.ak) mô tả các trường hợp quan trọng:
+### Burn/Remove là hai phép xác minh phối hợp
 
-| Nhóm | Test mẫu |
+| Purpose | Kiểm tra chính |
 |---|---|
-| Mint hợp lệ | `mint_accepts_valid_pair` |
-| Mint thiếu phí | `mint_rejects_insufficient_platform_fee` |
-| Sai nơi nhận phí | `mint_rejects_fee_paid_to_another_address` |
-| Thiếu chữ ký | `mint_rejects_missing_issuer_signature` |
-| Tên token không khớp | `mint_rejects_mismatched_token_names` |
-| Quantity sai | `mint_rejects_wrong_token_quantities` |
-| Metadata ghi author khác | `mint_rejects_metadata_with_another_author` |
-| Burn không có reference input | `burn_rejects_missing_reference_input` |
-| Update đổi author/thiếu chữ ký | `update_rejects_changed_author`, `update_rejects_missing_author_signature` |
-| Remove thiếu một trong hai token | `remove_rejects_unburned_reference_token`, `remove_rejects_unburned_user_token` |
+| `mint(Burn)` | Hai token có tên khớp, quantity `-1`, có store input chứa reference token |
+| `spend(Remove)` | Store input đang bị tiêu có datum/author, author ký, burn đủ hai token và trả fee |
 
-Chạy kiểm tra từ thư mục `onchain/`:
+Transaction chỉ đúng theo flow toàn phần khi cả hai phần đều cùng thỏa. Đây là một ví dụ quan trọng về cách nhiều validator purpose có thể kiểm tra những khía cạnh khác nhau của cùng một transaction.
+
+---
+
+## 5. Đọc test như đặc tả hành vi
+
+Test Aiken không chỉ là ví dụ chạy thử; chúng cho biết transaction nào contract chấp nhận và transaction nào phải bị từ chối. Trong [`tests/contract.ak`](../onchain/validators/tests/contract.ak), các helper dựng fixture có policy ID, issuer, platform, store address, output reference và datum. Các hàm `mint_transaction`, `update_transaction` và `remove_transaction` tạo transaction mock, sau đó test gọi đúng mint hoặc spend handler.
+
+### Test Mint
+
+Các trường hợp tiêu biểu:
+
+| Test | Thay đổi so với trường hợp hợp lệ | Ý nghĩa |
+|---|---|---|
+| `mint_accepts_valid_pair` | Pair, datum, signer và fee hợp lệ | Happy path được chấp nhận |
+| `mint_rejects_insufficient_platform_fee` | Fee thấp hơn ngưỡng | Lượng fee phải đạt tối thiểu |
+| `mint_rejects_fee_paid_to_another_address` | Recipient sai | Fee phải đến đúng platform |
+| `mint_rejects_missing_issuer_signature` | Không có issuer signer | Issuer phải ký Mint |
+| `mint_rejects_mismatched_token_names` | Suffix không khớp | Prefix đúng chưa đủ |
+| `mint_rejects_wrong_token_quantities` | Quantity khác `+1` | Mỗi token của pair phải mint đúng một |
+| `mint_rejects_metadata_with_another_author` | Author trong datum khác issuer | Record mới phải ghi đúng issuer |
+| `mint_fails_on_malformed_metadata` | Datum không decode đúng | `expect`/schema phải thỏa |
+
+`mint_fails_on_malformed_metadata` được đánh dấu `fail`, nghĩa là test mong muốn evaluation thất bại. Khi đọc test, phân biệt “test pass” với “transaction được chấp nhận”: một negative test pass khi validator từ chối transaction sai như dự kiến.
+
+### Test Burn, Update và Remove
+
+| Test | Invariant được kiểm tra |
+|---|---|
+| `burn_accepts_a_matching_reference_input` | Burn đúng pair và có reference input |
+| `burn_rejects_missing_reference_input` | Không thể burn theo nhánh này nếu thiếu store input |
+| `update_accepts_authorized_continuation` | Author ký, output tiếp diễn giữ ref và author |
+| `update_rejects_missing_author_signature` | Thiếu author signature |
+| `update_rejects_changed_author` | Output datum đổi author |
+| `update_rejects_insufficient_fee` | Fee Update thấp hơn ngưỡng |
+| `remove_accepts_authorized_burn_and_fee` | Author ký, burn đủ pair và trả fee |
+| `remove_rejects_missing_author_signature` | Remove thiếu author signature |
+| `remove_rejects_insufficient_fee` | Fee Remove không đủ |
+| `remove_rejects_unburned_reference_token` | Reference không bị burn |
+| `remove_rejects_unburned_user_token` | User token không bị burn |
+
+Test được tổ chức tốt thường thay đổi một điều kiện chính so với fixture hợp lệ. Nhờ vậy, khi test fail, dễ xác định invariant nào đang được kiểm chứng. Khi thêm một rule on-chain, hãy xác định transaction hợp lệ nền, thêm test chấp nhận, rồi thêm negative test chỉ vi phạm rule mới.
+
+Chạy từ thư mục `onchain`:
 
 ```bash
 aiken check
 aiken build
 ```
 
-Test không chỉ chứng minh trường hợp đúng chạy được; negative test quan trọng vì chúng xác nhận các giao dịch sai cụ thể bị reject. Khi thêm invariant mới, nên thêm ít nhất một test chấp nhận trường hợp hợp lệ và một test từ chối vi phạm đó.
-
-## 9. Bảng đối chiếu action và điều kiện
-
-| Action | Handler chính | Điều kiện cốt lõi |
-|---|---|---|
-| Mint | `mint(Mint)` | Cặp `100/222` quantity `+1`, tên khớp, store datum ghi issuer, issuer ký, trả fee |
-| Update | `spend(Update)` | Tiêu một store input, tạo một continuation, giữ ref token `1`, author ký/không đổi, trả fee |
-| Burn/Remove | `mint(Burn)` + `spend(Remove)` | Tiêu store input, burn cả cặp `-1`, author ký, trả fee |
-
-## 10. Giới hạn và cách diễn giải an toàn
-
-- Phí được kiểm tra bằng một output duy nhất thỏa `lovelace_of >= platform_fee`; không cộng nhiều outputs.
-- Asset name không được đăng ký độc quyền toàn chain.
-- UI kiểm tra author/holder không phải bằng chứng thay thế validator.
-- Validator xác minh giao dịch, không biết transaction builder đã hiển thị nội dung gì cho người dùng.
-- Không có cơ chế partial burn trong implementation này.
-- `expect` sai làm script thất bại; builder cần tạo đúng datum, redeemer, value và output để transaction không bị reject.
-- Đừng suy diễn từ tên action trong UI; hãy đọc chính handler mà transaction tiêu hoặc mint sẽ kích hoạt.
-
-## 10.1. Giải thích code Aiken từng nhóm
-
-Phần này dùng hai câu hỏi để đọc code: dữ liệu lấy từ đâu và điều kiện đang buộc điều gì.
-
-### Đầu hàm: xác định dữ liệu thuộc policy
-
-```aiken
-let Transaction { inputs, outputs, extra_signatories, mint, .. } =
-  transaction
-```
-
-- `inputs`: các UTxO transaction đang tiêu.
-- `outputs`: các UTxO mới transaction tạo.
-- `extra_signatories`: các payment key hash đã được chứng minh chữ ký.
-- `mint`: danh sách tài sản token được mint hoặc burn.
-- `..`: bỏ qua các field transaction không cần dùng trong nhánh này.
-
-Sau đó:
-
-```aiken
-let own_tokens = mint |> tokens(policy_id) |> dict.to_pairs
-expect [first, second] = own_tokens
-```
-
-`tokens(policy_id)` chỉ lọc tài sản thuộc chính policy đang được đánh giá. `dict.to_pairs` đổi cấu trúc dictionary thành danh sách. `expect [first, second]` không chỉ kiểm tra độ dài danh sách: nếu danh sách có ít hơn hoặc nhiều hơn hai phần tử thì eval của validator thất bại.
-
-### Helper `split_pair`
-
-Danh sách mint không có ý nghĩa thứ tự cố định. `split_pair` nhận hai cặp asset rồi kiểm tra cặp nào có prefix `100`:
-
-```aiken
-if bytearray.starts_with(a.1st, cip68.prefix_100) {
-  (a, b)
-} else {
-  (b, a)
-}
-```
-
-Sau bước này, biến `ref_pair` chắc chắn là reference name và `user_pair` chắc chắn là user name. Điều này giúp phần còn lại không phụ thuộc vào thứ tự token trong mint field.
-
-### Mint: tìm store output và đọc datum
-
-Với redeemer `Mint`, code tìm output tại địa chỉ store:
-
-```aiken
-list.find(
-  outputs,
-  fn(o) {
-    o.address == store_address &&
-    quantity_of(o.value, policy_id, ref_name) == 1
-  },
-)
-```
-
-Predicate này kiểm tra đồng thời địa chỉ và token. Một output tới cùng store address nhưng không chứa reference token không được nhận là store output hợp lệ. Ngược lại, một output chứa reference token ở địa chỉ khác cũng không thỏa.
-
-Sau khi tìm được output, `author_of(store_output)` đọc inline datum ba tầng:
-
-1. `expect InlineDatum(data)`: buộc datum phải inline.
-2. `expect metadatum: CIP68 = data`: buộc dữ liệu giải mã được thành schema CIP68.
-3. `expect author: VerificationKeyHash = cip68.get(metadatum, author_key)`: buộc map có field `author` đúng kiểu.
-
-Ba tầng này rất quan trọng: code không chỉ kiểm tra JSON trông giống; nếu sai hình dạng hoặc sai kiểu, transaction không tiếp tục.
-
-### Update: tiêu input cũ và tạo output mới
-
-`spend` bắt đầu bằng tìm đúng input đang kích hoạt validator:
-
-```aiken
-expect Some(own_input) = find_input(inputs, output_reference)
-```
-
-`output_reference` xác định UTxO cụ thể đang bị tiêu. Sau đó code đọc địa chỉ và policy của input:
-
-```aiken
-let script_address = own_input.output.address
-expect Script(policy_id) = script_address.payment_credential
-```
-
-Input phải nằm ở script address. Policy ID được suy ra từ credential của chính địa chỉ đó, không được truyền bởi builder để làm nguồn tin duy nhất.
-
-`Update` đếm số script input và lọc số output tiếp diễn:
-
-- `script_inputs == 1`: chỉ xử lý một store record trong transaction.
-- `new_output` chỉ tồn tại khi danh sách output lọc ra đúng một phần tử.
-- `author_of(new_output) == author`: author trong datum mới phải giống author cũ.
-- `quantity_of(new_output.value, policy_id, ref_name) == 1`: record mới giữ reference token.
-
-Cardano không sửa datum trực tiếp. Validator mô tả continuation bằng input cũ bị tiêu và output mới được tạo.
-
-### Remove: hai handler phải cùng đạt
-
-Redeemer `Remove` ở spend handler kiểm tra:
-
-- author cũ ký;
-- mint field có `-1` reference token;
-- mint field có `-1` user token;
-- platform fee được trả.
-
-Mint handler `Burn` kiểm tra tên và quantity ở phía mint field. Vì vậy không thể chỉ đọc một handler để kết luận giao dịch Remove hợp lệ: `spend(Remove)` xác nhận quyền đóng record, còn `mint(Burn)` xác nhận chính xác cặp nào đang bị burn.
-
-### Cách debug một validator bị reject
-
-Khi transaction bị reject, hãy lần theo thứ tự này:
-
-1. Đã gọi đúng policy handler và redeemer chưa?
-2. Mint field có đúng hai asset name thuộc policy chưa?
-3. Prefix `100/222` và hậu tố có khớp chưa?
-4. Quantity là `+1`, `-1` hay quantity sai?
-5. Store input/output nằm đúng địa chỉ script chưa?
-6. Datum là inline và có schema/author đúng chưa?
-7. Author/issuer có trong `extra_signatories` chưa?
-8. Platform fee có output đúng address và đủ lovelace chưa?
-
-Checklist này cho phép so sánh từng dòng code với dữ liệu transaction thay vì đoán nguyên nhân chung chung.
-
-## 11. Bài tập thực hành
-
-1. Chạy `aiken check` và đọc một test `Mint` hợp lệ cùng một negative test.
-2. Giải thích vì sao `Mint` cần kiểm tra cả hai token, trong khi `Update` tập trung vào continuation của reference token.
-3. Tạo hoặc mô phỏng một negative test cho Update hoặc Remove; ghi rõ một điều kiện duy nhất bị thay đổi.
-
-## 12. Tổng kết
-
-Đọc validator theo ba bước: (1) xác định dữ liệu đầu vào thật từ transaction context; (2) liệt kê các `expect` và predicate của nhánh redeemer; (3) đối chiếu từng điều kiện với test. Với module này, Mint tạo cặp, Update giữ reference token và author, còn Remove buộc đóng store record và burn đủ cặp.
-
-## 13. Phân tích một transaction từ góc nhìn validator
-
-Khi ledger đánh giá một transaction, validator không nhìn thấy ý định như “Alice muốn mint NFT dễ thương”. Nó chỉ nhận transaction context và kiểm tra điều kiện xác định. Cách đọc đúng là chuyển ý định thành các bất biến cụ thể.
-
-### 13.1. Chuyển yêu cầu nghiệp vụ thành điều kiện có thể kiểm tra
-
-Ví dụ yêu cầu “mint một cặp CIP-68 hợp lệ” cần được tách thành các câu hỏi có thể kiểm tra:
-
-1. Có đúng hai asset name thuộc policy này trong mint field không?
-2. Một tên có prefix reference và tên kia có prefix user không?
-3. Hai tên có cùng phần hậu tố không?
-4. Mỗi token có quantity `+1` không?
-5. Có store output đúng địa chỉ và chứa reference token không?
-6. Datum có đúng cấu trúc và có author không?
-7. Author có trùng issuer parameter không?
-8. Issuer có nằm trong signer list không?
-9. Có output trả fee tới đúng address không?
-
-Mỗi câu hỏi tương ứng với một loại dữ liệu transaction. Bài tập khi đọc contract là tìm nơi dữ liệu ấy được lấy và predicate nào quyết định chấp nhận.
-
-### 13.2. Điều kiện hình dạng và điều kiện nội dung
-
-Trong validator có hai nhóm kiểm tra cần phân biệt:
-
-- **Điều kiện hình dạng:** danh sách có đúng số phần tử, datum là inline, input có tồn tại, output continuation là duy nhất.
-- **Điều kiện nội dung:** quantity bằng một giá trị cụ thể, signer khớp author, token name khớp prefix, fee đủ và đúng địa chỉ.
-
-Một transaction có nội dung đúng nhưng hình dạng sai vẫn có thể thất bại. Ví dụ metadata author đúng nhưng không có inline datum tại store output thì `author_of` không thể đọc được author. Ngược lại, datum có đúng cấu trúc nhưng author khác issuer vẫn không thỏa điều kiện Mint.
-
-## 14. Đi từng nhánh Mint với các trường hợp biên
-
-### Trường hợp hợp lệ
-
-Giả sử policy hiện tại có đúng hai asset trong mint field:
-
-- reference token quantity `+1`;
-- user token quantity `+1`;
-- hai asset name cùng suffix;
-- store output giữ reference token;
-- datum ghi issuer làm author;
-- issuer ký;
-- platform nhận ít nhất mức fee yêu cầu.
-
-Khi đó từng lớp kiểm tra hình dạng và nội dung đều có dữ liệu để thỏa mãn.
-
-### Mint thiếu user token
-
-Nếu chỉ có reference token trong mint field, validator không nhận được cặp gồm đúng hai entry như kỳ vọng. Đây không phải trường hợp “NFT vẫn tạo được nhưng thiếu tính năng”; giao dịch không thỏa cấu trúc mà policy yêu cầu.
-
-### Mint thừa asset dưới cùng policy
-
-Nếu transaction thêm một asset thứ ba dưới policy hiện tại, phép destructure thành đúng hai entry thất bại. Giới hạn này giúp nhánh Mint không vô tình chấp nhận token rời không được liên kết với record CIP-68.
-
-### Prefix đúng nhưng suffix sai
-
-Reference token và user token có thể đều mang prefix đúng, nhưng nếu phần tên logic khác nhau thì vẫn không phải một cặp. Validator suy ra user name mong đợi từ reference name và so sánh với user name trong mint field.
-
-### Metadata thiếu author hoặc sai kiểu
-
-Store output có thể chứa một datum, nhưng nếu datum không giải mã thành CIP68 hoặc không có author đúng kiểu `VerificationKeyHash`, phép đọc author thất bại. Nếu author đúng kiểu nhưng không trùng issuer, phép so sánh cuối vẫn thất bại.
-
-### Fee đúng số nhưng sai nơi nhận
-
-Số lovelace lớn không đủ để chứng minh fee được trả đúng. Helper kiểm tra cả địa chỉ output lẫn số lượng lovelace. Một output tới địa chỉ khác không thỏa điều kiện dù lượng tiền lớn hơn fee.
-
-## 15. Đi sâu vào Update: continuation là state mới
-
-Update bắt đầu từ datum của input đang bị tiêu. Author được lấy từ record cũ; đó là điểm mốc để xác định ai có quyền ký và giá trị author nào cần tiếp tục.
-
-Validator kiểm tra:
-
-1. Input reference được tìm thấy trong transaction.
-2. Input nằm tại script address có payment credential là script.
-3. Input giữ đúng một reference token dưới policy liên quan.
-4. Chỉ có một script input tại cùng địa chỉ trong transaction.
-5. Có đúng một output continuation tại địa chỉ đó.
-6. Author cũ ký.
-7. Output mới giữ reference token quantity `1`.
-8. Author trong datum mới bằng author cũ.
-9. Platform fee được thanh toán.
-
-Điều quan trọng: contract không khẳng định mọi field metadata phải khác hoặc phải giữ nguyên. Nó ràng buộc những thuộc tính được viết trong predicate. Nếu requirement sản phẩm là “không bao giờ sửa name” hoặc “image chỉ được đổi một lần”, cần thêm logic on-chain tương ứng và test cho từng quy tắc; UI chỉ khóa field là chưa đủ để enforce.
-
-### Những gì `Update` không tự chứng minh
-
-- Không tự chứng minh metadata có URL an toàn hoặc media hợp lệ.
-- Không tự chứng minh ảnh tồn tại hay nội dung có bản quyền.
-- Không tự chứng minh indexer đã đọc output mới.
-- Không buộc metadata chỉ thay đúng một key.
-- Không tự chuyển author cho holder mới của user token.
-
-Đây là các requirement ngoài những invariant đang thấy trong nhánh Update hiện tại.
-
-## 16. Đi sâu vào Remove và sự phối hợp của validator
-
-Remove tiêu store input, nên spend handler có datum cũ và có thể lấy author. Nhánh Remove yêu cầu author ký, burn reference token, burn user token và trả fee. Song song, mint handler Burn kiểm tra cặp token có tên tương ứng, mỗi lượng bằng `-1`, và có store input chứa reference token.
-
-Có thể đọc transaction như hai kiểm tra phối hợp:
-
-| Handler | Câu hỏi mà handler trả lời |
-|---|---|
-| Spend `Remove` | Có được phép đóng store record này không? Author có ký và fee có được trả không? |
-| Mint `Burn` | Có đang burn đúng cặp reference/user token gắn với store record không? |
-
-Nếu chỉ có mint Burn mà không tiêu store UTxO, policy kiểm tra input reference sẽ không đạt. Nếu tiêu store UTxO nhưng không burn user token, spend Remove không đạt điều kiện quantity. Transaction cần đồng thời thỏa cả hai nhánh.
-
-## 17. Đọc test như ma trận chấp nhận/từ chối
-
-Test on-chain thường được tổ chức theo cặp:
-
-| Test dương | Test âm tương ứng |
-|---|---|
-| Mint cặp đúng | Mint sai quantity hoặc mismatched name |
-| Mint có issuer signature | Mint thiếu issuer signature |
-| Fee đúng recipient/đủ lượng | Sai recipient hoặc fee thiếu |
-| Update giữ author | Update đổi author |
-| Update có signer | Update thiếu author signature |
-| Remove burn đủ cặp | Remove không burn reference hoặc user token |
-
-Khi đọc một test âm, hãy xác định transaction hợp lệ nền trước, sau đó nhìn chính xác trường nào bị sửa. Nếu test thay đổi đồng thời nhiều thứ, test vẫn có thể thất bại nhưng không còn chỉ rõ invariant nào chịu trách nhiệm.
-
-### Bài tập nhỏ: một test, một giả thuyết
-
-Chọn test `remove_rejects_unburned_user_token`:
-
-1. Tìm fixture store input.
-2. Tìm helper tạo remove transaction.
-3. So sánh cờ bật/tắt mint reference và user.
-4. Tìm điều kiện quantity user token trong validator.
-5. Dự đoán test sẽ pass khi validator trả `False`.
-
-Đừng nhầm “test pass” với “validator chấp nhận giao dịch”: một test có tên `rejects` pass khi transaction sai bị từ chối đúng như mong muốn.
-
-## 18. Rủi ro khi chỉ dựa vào builder hoặc UI
-
-Builder giúp dựng transaction đúng format nhưng không phải lớp luật cuối cùng:
-
-- Client có thể bỏ qua frontend.
-- Input có thể stale sau khi builder query.
-- Provider có thể trả dữ liệu không đầy đủ.
-- Một người có thể tự tạo transaction khác với transaction mà UI chuẩn bị.
-- Wallet có thể ký transaction khác nội dung người dùng nghĩ nếu người dùng không xem kỹ.
-
-Do đó, quy tắc quyền hạn và tính nhất quán của tài sản cần enforce trong validator. Phía off-chain vẫn cần kiểm tra để tạo UX tốt và tránh phí thất bại, nhưng không nên dùng kiểm tra phía off-chain làm cơ chế bảo vệ duy nhất.
-
-## 19. Quy trình cập nhật validator an toàn
-
-Khi thay đổi logic on-chain:
-
-1. Viết requirement bằng ngôn ngữ nghiệp vụ.
-2. Chuyển requirement thành invariant transaction có thể kiểm tra.
-3. Xác định handler và dữ liệu context tương ứng.
-4. Viết test hợp lệ trước để chốt hình dạng transaction.
-5. Viết negative test cho từng vi phạm quan trọng.
-6. Chạy `aiken check`.
-7. Build artifact mới.
-8. Đồng bộ artifact sang frontend và bảo đảm builder dùng cùng schema.
-9. Chạy lại test frontend có liên quan đến datum/redeemer/script.
-10. Chỉ thử Preprod sau khi test local chạy đúng.
-
-Thay đổi schema datum thường cần cập nhật cả Aiken type, helper encode/decode off-chain, builder và test. Nếu chỉ cập nhật một phía, transaction có thể được tạo nhưng bị validator reject hoặc frontend đọc sai.
-
-## 20. Tóm tắt validator bằng state transition
-
-| State trước | Action | Điều kiện quyền | State sau |
+`aiken check` chạy test và type-check liên quan. `aiken build` tạo artifact để ứng dụng off-chain có thể dùng. Nếu thay schema hoặc logic, cần đồng bộ artifact và cách encode/decode tương ứng ở frontend.
+
+---
+
+## 6. Cách phân tích transaction, giới hạn và bài tập
+
+Khi transaction bị validator từ chối, không nên bắt đầu bằng suy đoán “contract lỗi” hoặc đổi nhiều thứ một lúc. Hãy xác định purpose và đối chiếu dữ liệu theo thứ tự:
+
+1. Action mong muốn là Mint, Update hay Remove/Burn?
+2. Purpose nào được kích hoạt: minting hay spending?
+3. Redeemer có đúng kiểu và đúng nhánh không?
+4. Policy ID và script address lấy từ transaction context có đúng không?
+5. Mint field dưới policy có đúng số entry và đúng token name không?
+6. Prefix `100/222`, suffix và quantity có khớp không?
+7. Input/output nào chứa reference token?
+8. Datum có inline, decode được thành CIP-68 và có author đúng kiểu không?
+9. Author/issuer có nằm trong signer list không?
+10. Fee có một output đúng địa chỉ và đủ lovelace không?
+11. Các điều kiện của purpose thứ hai có đồng thời thỏa không?
+
+Một số giới hạn nên nhớ khi diễn giải contract:
+
+- Fee được kiểm tra bằng một output duy nhất; helper không cộng nhiều output.
+- Tên asset không được đăng ký độc quyền toàn chain.
+- Builder/UI có thể giới hạn holder, nhưng chỉ predicate on-chain mới là luật được contract enforce.
+- Validator xác minh transaction context; nó không biết UI đã hiển thị đúng thông tin cho người ký hay chưa.
+- Module Remove burn cả reference và user token; không có partial burn trong flow này.
+- `expect` là điều kiện hình dạng, không phải giá trị mặc định hoặc fallback.
+- Test mô tả hành vi code hiện tại; nếu requirement thay đổi, phải sửa contract và test thay vì chỉ sửa giao diện.
+
+### Tóm tắt state transition
+
+| State trước | Action/purpose | Điều kiện quyền và tài sản | State sau |
 |---|---|---|---|
-| Chưa có record | Mint | Issuer ký, pair đúng, author/fee đúng | Store record mới + user token |
-| Có record với ref token | Update | Author ký, ref tiếp diễn, author giữ nguyên, fee đúng | Record mới với metadata cập nhật |
-| Có record và cặp token | Remove/Burn | Author ký, burn đủ cặp, store input đúng, fee đúng | Không còn store record và cặp token |
+| Chưa có store record | Minting `Mint` | Pair đúng, mỗi token `+1`, issuer ký, datum author khớp, fee đúng | Store record và user token mới |
+| Store có reference token | Spending `Update` | Một input/continuation, author ký, ref `1` tiếp tục, author giữ nguyên, fee đúng | Store UTxO mới với datum mới |
+| Store có record và pair | Minting `Burn` + spending `Remove` | Burn cả hai `-1`, có store input, author ký, fee đúng | Không còn store record hay pair |
 
-State table này là bản tóm tắt; khi cần xác minh, quay lại predicate cụ thể và test tương ứng. Không coi bảng tóm tắt là thay thế code đang chạy.
+Bảng này là bản tóm tắt để suy luận, không thay thế predicate trong code. Khi có tranh chấp giữa cách diễn giải tài liệu và validator, phải kiểm tra code thực thi cùng test hiện hành.
 
-## 21. Bài tập cuối bài
+### Bài tập
 
-Hoàn thành ba bài ngắn sau:
+1. Đọc `mint_accepts_valid_pair` và giải thích từng phần của transaction mock mà validator cần.
+2. Chọn `mint_rejects_mismatched_token_names`; xác định chính xác tên nào bị đổi và predicate nào phát hiện sai lệch.
+3. Vì sao `Update` kiểm tra `author_of(new_output) == author` thay vì chỉ kiểm tra chữ ký?
+4. Vì sao Burn cần xem cả `mint(Burn)` lẫn `spend(Remove)`?
+5. Nếu có hai output fee nhỏ gửi cùng platform nhưng không output nào đạt `platform_fee`, helper hiện tại có chấp nhận không? Giải thích từ code.
+6. Nêu một requirement metadata mà contract hiện tại không enforce; mô tả predicate và test cần thêm nếu muốn enforce requirement đó.
 
-1. Lập bảng invariant cho nhánh `Mint`: dữ liệu được kiểm tra, predicate tương ứng và hậu quả khi sai.
-2. Chọn một test mint hợp lệ và một negative test; giải thích fixture, điều kiện bị thay đổi và vì sao test pass/fail đúng với mục đích.
-3. Từ code và test, tóm tắt hành vi của `Update` và `Remove/Burn` bằng một bảng state trước/sau.
+Đọc validator theo ba bước giúp tránh nhầm lẫn: trước tiên xác định dữ liệu nào đến từ context thật, tiếp theo liệt kê các `expect` và Boolean predicate của nhánh, cuối cùng đối chiếu với test. Với module này, Mint tạo cặp và record, Update thay continuation nhưng giữ reference/author, còn Remove tiêu record và yêu cầu burn toàn bộ cặp.

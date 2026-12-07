@@ -1,327 +1,191 @@
-# Bài 1: Giới thiệu kiến trúc CIP-68 Minting
-
-## Mục tiêu bài học
-
-Sau bài này, học viên có thể:
-
-1. Nêu được bài toán metadata mà CIP-68 hướng tới.
-2. Phân biệt vai trò của reference token và user token.
-3. Mô tả nơi metadata được lưu và cách ứng dụng tìm metadata.
-4. Trình bày kiến trúc tổng thể của dApp từ người dùng đến Cardano.
-5. Giải thích luồng nghiệp vụ Mint, Update và Burn ở mức khái niệm.
-6. Phân biệt người đang giữ NFT với tác giả có quyền quản lý metadata trong mô hình này.
-7. Nhận biết ranh giới giữa frontend, dịch vụ off-chain, ví và smart contract on-chain.
+# Bài 1: Kiến trúc CIP-68 Minting
 
 Video đi kèm: [Building with Aiken - Bài 12.1: Kiến trúc CIP-68 & Các Pattern Cốt lõi](https://www.youtube.com/watch?v=T9iaky43uKo).
 
-> Bài này chỉ giới thiệu khái niệm và kiến trúc, không đi vào mã nguồn. Phần code on-chain được trình bày ở Bài 2; phần off-chain và frontend được trình bày ở Bài 3.
+Bài này xây dựng mô hình tư duy trước khi đọc Aiken hoặc transaction builder: asset gồm những phần nào, metadata nằm ở đâu, mỗi thành phần của dApp làm gì và trạng thái thay đổi ra sao qua Mint, Update, Burn. Các ví dụ bám theo thiết kế trong Module 12; những ứng dụng CIP-68 khác có thể chọn chính sách quyền hạn và cách tổ chức dữ liệu khác.
 
-## 1. Bài toán: NFT có metadata linh hoạt
+## Mục tiêu bài học
 
-Một NFT thường có các thông tin mô tả như tên, hình ảnh, mô tả hoặc thuộc tính. Với cách thiết kế đơn giản, metadata có thể gắn với tài sản theo cách khó cập nhật. Nếu muốn sửa dữ liệu, ứng dụng có thể phải tạo tài sản mới hoặc dựa vào một dịch vụ ngoài chuỗi để giữ thông tin mới nhất.
+Sau bài này, học viên có thể giải thích vì sao module dùng hai token cho một asset, lần theo mối quan hệ giữa reference token và metadata, phân biệt issuer/author với người đang giữ user token, mô tả luồng tổng quát từ form đến ledger, và nêu được giới hạn của cách thiết kế hiện tại. Bài tập trung vào kiến trúc và ý nghĩa của state; phần điều kiện Aiken cụ thể nằm trong [Bài 2](./bai_giang_2.md), còn transaction builder và frontend được trình bày ở [Bài 3](./bai_giang_3.md).
 
-CIP-68 đưa ra một mô hình để lưu dữ liệu metadata trên Cardano và cho phép ứng dụng cập nhật dữ liệu theo những quy tắc đã định. Trong module này, tài sản được chia thành hai phần có liên hệ với nhau:
+## 1. Bài toán và mô hình tài sản
 
-| Thành phần | Nhãn CIP-68 | Vai trò | Nơi thường được lưu trong module |
+Một NFT thường cần những thông tin để người dùng nhận biết và ứng dụng hiển thị, chẳng hạn tên, hình ảnh, mô tả hoặc thuộc tính. Nhưng tài sản có thể cần tiếp tục tồn tại trong khi một số thông tin mô tả được cập nhật. Nếu chỉ gắn mọi thứ vào một token duy nhất, ứng dụng phải cân nhắc đồng thời hai mục đích: người dùng cần một tài sản có thể nắm giữ/chuyển giao, còn ứng dụng cần một record có thể được tìm và cập nhật theo chính sách rõ ràng.
+
+CIP-68 cung cấp một cách tổ chức dữ liệu trên Cardano để giải quyết sự tách biệt đó. Trong module này, một asset logic được đại diện bởi một cặp token có cùng policy ID và cùng hậu tố tên, nhưng có prefix CIP-68 khác nhau:
+
+| Thành phần | Prefix | Vai trò trong module | Vị trí thông thường |
 |---|---:|---|---|
-| Reference token | 100 | Định danh bản ghi chứa metadata | UTxO tại địa chỉ store của smart contract |
-| User token | 222 | Đại diện cho NFT người dùng nhận và có thể chuyển | Ví của người nhận |
+| Reference token | `100` | Định danh record chứa metadata | Store UTxO của smart contract |
+| User token | `222` | Đại diện cho tài sản người dùng có thể nắm giữ/chuyển | Ví của người nhận |
 
-Hai token có cùng policy ID và cùng phần tên logic; label 100 và 222 giúp phân biệt mục đích của chúng. Chúng không phải hai NFT độc lập. Reference token gắn với bản ghi metadata, còn user token là tài sản người dùng tương tác và chuyển giao.
+Hai token không phải hai NFT độc lập. Chúng là hai phần có liên hệ của cùng một asset logic. Reference token giúp xác định UTxO chứa record; user token là phần người dùng tương tác như một tài sản trong ví. Cùng policy ID và cùng phần hậu tố cho phép ứng dụng liên kết đúng cặp. Prefix giúp phân biệt chức năng của từng token.
 
-## 2. Vì sao tách reference token và user token?
+Có thể hình dung một record như sau:
 
-Hãy xem hai khía cạnh riêng:
+```text
+policy ID
+  ├─ reference token: 100 + asset name
+  │    └─ store UTxO + inline datum metadata
+  └─ user token: 222 + asset name
+       └─ ví người nhận
+```
 
-- Người dùng cần một token để sở hữu, nhận và chuyển NFT.
-- Ứng dụng cần một nơi có thể tra cứu metadata và thay đổi metadata khi người có quyền thực hiện cập nhật.
+Khi asset được mint, transaction tạo cả hai token. Reference token được giữ tại store cùng datum; user token được gửi tới người nhận. Khi metadata thay đổi, app thay đổi store state mà không cần mint lại user token. Khi user token được chuyển sang ví khác, bản thân hành động chuyển token không tự thay đổi record hoặc author.
 
-Nếu dùng một token duy nhất cho cả hai mục đích, việc chuyển token và quản lý metadata sẽ bị trộn lẫn. CIP-68 tách chúng ra:
+Mô hình này tách **quyền nắm giữ token** khỏi **quyền quản lý metadata**. Module chọn author được ghi trong record lúc Mint làm chủ thể có quyền Update và Remove. Đây là chính sách của project, không phải kết luận rằng mọi tài sản CIP-68 đều phải có cùng mô hình quyền hạn.
 
-- **User token** đại diện cho tài sản mà người dùng nắm giữ.
-- **Reference token** nhận diện UTxO lưu metadata tương ứng.
+### Metadata là state công khai
 
-Nhờ vậy, khi metadata được cập nhật, ứng dụng có thể thay state ở store mà không cần phát hành lại user token. Việc chuyển user token cũng không tự động thay nội dung metadata hay thay tác giả được ghi trong record.
+Metadata được lưu trong datum gắn với reference token tại store UTxO. Datum là dữ liệu có cấu trúc mà contract và ứng dụng cùng diễn giải; nó không chỉ là một object JSON tùy ý. Trong module, record có các cặp key/value, trường `author` và version schema. Frontend mã hóa metadata trước khi đưa vào transaction; contract yêu cầu có thể giải mã datum theo kiểu CIP-68 và đọc được author.
 
-Đây là cách module hiện thực hóa CIP-68; các ứng dụng khác có thể chọn chính sách quyền hạn và cách tổ chức dữ liệu khác.
+Vì datum và lịch sử transaction nằm trên blockchain, nên hãy xem chúng là dữ liệu công khai. Không đưa mnemonic, private key, thông tin cá nhân nhạy cảm hoặc dữ liệu cần giữ bí mật vào metadata. Nếu giá trị metadata trỏ tới nội dung ngoài chain, chẳng hạn ảnh qua URL, tính sẵn sàng của nội dung còn phụ thuộc hạ tầng lưu trữ bên ngoài; record on-chain không tự bảo đảm URL luôn tồn tại.
 
-## 3. Metadata nằm ở đâu?
+## 2. Các thành phần của dApp và ranh giới trách nhiệm
 
-Metadata được đặt trong datum đi cùng reference token ở một UTxO tại địa chỉ store của smart contract. Có thể hình dung record gồm:
+Một thao tác trong dApp không phải một hàm duy nhất. Nó đi qua các lớp khác nhau, mỗi lớp giải quyết một phần của vấn đề:
 
-- một tập các trường mô tả, ví dụ tên, hình ảnh và phần mô tả;
-- thông tin tác giả được ghi nhận khi mint;
-- phiên bản cấu trúc metadata.
+```text
+Người dùng nhập dữ liệu
+  -> frontend kiểm tra cơ bản và gọi ứng dụng
+  -> off-chain builder query state, chuẩn bị transaction
+  -> browser wallet hiển thị và ký
+  -> transaction được submit lên Cardano
+  -> ledger chạy kiểm tra giao thức và smart contract
+  -> provider/indexer giúp ứng dụng đọc state mới
+  -> frontend cập nhật giao diện
+```
 
-Đây là dữ liệu có cấu trúc trên chain, không phải một JSON tùy ý mà smart contract không cần kiểm tra. Frontend và các dịch vụ đọc blockchain cần diễn giải cấu trúc ấy để hiển thị thông tin dễ hiểu cho người dùng.
-
-Thông tin đã ghi on-chain có thể được đọc công khai. Không nên đưa mnemonic, private key, thông tin cá nhân nhạy cảm hoặc dữ liệu cần giữ bí mật vào metadata.
-
-## 4. Kiến trúc tổng thể của dApp
-
-Một thao tác trong dApp đi qua các thành phần sau:
-
-| Thành phần | Trách nhiệm chính | Không chịu trách nhiệm |
+| Thành phần | Làm gì | Không làm gì |
 |---|---|---|
-| Người dùng | Nhập thông tin, chọn hành động và xem nội dung cần xác nhận | Không tự làm cho một giao dịch sai trở thành hợp lệ |
-| Frontend | Hiển thị tài sản, nhận dữ liệu từ form, cung cấp trải nghiệm ký và theo dõi kết quả | Không phải nguồn luật cuối cùng cho giao dịch |
-| Off-chain transaction builder | Tìm dữ liệu cần thiết, chuẩn bị các phần của transaction và tính toán giao dịch | Không thể bỏ qua quy tắc validator |
-| Ví | Giữ khóa của người dùng, hiển thị yêu cầu và ký khi người dùng chấp thuận | Không thay thế việc kiểm tra của ledger |
-| Provider hoặc indexer | Giúp truy vấn UTxO và thông tin tài sản; hỗ trợ ứng dụng đọc blockchain | Không quyết định giao dịch có hợp lệ theo smart contract hay không |
-| Smart contract on-chain | Kiểm tra các điều kiện được định nghĩa cho mint, update và remove | Không tạo giao diện, không tự query dịch vụ ngoài chuỗi và không tự ký |
-| Cardano ledger | Kiểm tra quy tắc giao thức và ghi nhận transaction hợp lệ | Không đảm bảo dữ liệu từ indexer luôn được cập nhật tức thời |
+| Người dùng | Nhập metadata, chọn action và quyết định có ký hay không | Không biến transaction sai thành hợp lệ |
+| Frontend | Thu input, preview, hướng dẫn thao tác, hiển thị trạng thái | Không phải nguồn luật bảo vệ asset |
+| Off-chain builder | Query UTxO, mã hóa dữ liệu, dựng inputs/outputs/redeemers/signers | Không quyết định cuối cùng transaction có được ledger chấp nhận |
+| Browser wallet | Giữ private key, hiển thị yêu cầu và ký khi người dùng chấp thuận | Không thay validator hoặc tự tạo state on-chain |
+| Provider/indexer | Giúp query UTxO, asset, metadata và transaction | Không quyết định transaction đúng theo contract |
+| Smart contract | Kiểm tra invariant được lập trình cho Mint/Update/Remove | Không tạo UI, không ký và không tự query dịch vụ ngoài chain |
+| Cardano ledger | Xác minh quy tắc protocol và đưa transaction hợp lệ vào chain | Không đảm bảo indexer/UI cập nhật tức thời |
 
-Luồng tổng quát:
+Sự phân chia này quan trọng khi chẩn đoán lỗi. Nếu form báo input sai, đó có thể là validation phía UI. Nếu builder không tìm thấy UTxO, vấn đề có thể ở query hoặc state cũ. Nếu wallet từ chối, transaction chưa được ký. Nếu đã có transaction hash nhưng ledger reject, cần xem lỗi transaction/script. Nếu ledger đã xác nhận nhưng UI chưa hiện asset, cần kiểm tra indexer, parser và cache.
 
-1. Người dùng thao tác trên frontend.
-2. Ứng dụng lấy dữ liệu cần thiết từ blockchain thông qua provider/indexer.
-3. Off-chain builder chuẩn bị transaction theo hành động đã chọn.
-4. Ví hiển thị transaction để người dùng xem xét và ký.
-5. Transaction đã ký được gửi lên mạng Cardano.
-6. Ledger thực thi các kiểm tra cần thiết, bao gồm smart contract khi có tương tác với script.
-7. Frontend truy vấn lại dữ liệu để cập nhật trạng thái hiển thị.
+Hãy phân biệt bốn trạng thái:
 
-Provider có thể gặp lỗi hoặc chậm cập nhật, khiến giao diện chưa thấy trạng thái mới. Điều đó khác với quy tắc của smart contract: provider phục vụ việc đọc và tích hợp, còn ledger mới quyết định transaction có được chấp nhận hay không.
-
-## 5. Địa chỉ store, policy ID và issuer
-
-Trong mô hình của module, người tạo asset được gọi là issuer. Thông tin nhận diện của issuer tham gia vào việc tạo policy và địa chỉ store tương ứng. Vì vậy, hai issuer khác nhau có thể có hai policy ID và hai store address khác nhau.
-
-Điều này có nghĩa:
-
-- Cùng một tên asset dưới hai policy ID khác nhau là hai asset unit khác nhau.
-- Việc kiểm tra tên đã tồn tại chỉ có ý nghĩa trong phạm vi policy/store mà ứng dụng đang sử dụng.
-- Module không có một registry chung cho toàn Cardano để giữ tên asset độc quyền.
-- Tên asset không được bảo đảm duy nhất trên toàn mạng chỉ vì frontend đã kiểm tra trước khi tạo transaction.
-
-Issuer và platform là hai vai trò riêng. Issuer tạo record và là tác giả được ghi trong metadata; platform là địa chỉ nhận khoản phí theo thiết kế của ứng dụng.
-
-## 6. Vòng đời nghiệp vụ ở mức kiến trúc
-
-### 6.1. Mint: tạo cặp token và record
-
-Khi mint, hệ thống cần tạo cặp token liên quan, đặt reference token cùng metadata vào store, gửi user token cho người nhận, thu phí theo cấu hình và yêu cầu issuer ký.
-
-Kết quả cần hiểu ở mức tài sản:
-
-- Store giữ reference token và metadata tương ứng.
-- Người nhận giữ user token.
-- Transaction có thông tin chứng minh issuer đã chấp thuận việc mint.
-- Có output thanh toán platform fee theo thiết kế của module.
-
-### 6.2. Update: thay metadata nhưng giữ record
-
-UTxO trên Cardano không được sửa trực tiếp tại chỗ. Khi update, transaction tiêu UTxO store cũ rồi tạo UTxO store mới. Bản ghi mới tiếp tục giữ reference token, nhưng chứa metadata mới.
-
-Trong module, quyền update gắn với author được ghi khi tạo record. Việc user token được chuyển sang ví khác không tự chuyển quyền author.
-
-### 6.3. Burn/Remove: kết thúc toàn bộ cặp
-
-Module thiết kế thao tác remove theo kiểu burn toàn phần: xóa record store bằng cách tiêu UTxO tương ứng và burn cả reference token lẫn user token. Author phải ký và giao dịch phải trả phí theo điều kiện của ứng dụng.
-
-Vì cả cặp bị burn, đây không phải thao tác đốt một phần số lượng token hay chỉ xóa metadata nhưng giữ lại reference token. Đây là lựa chọn thiết kế cụ thể của module, không phải quy tắc bắt buộc cho mọi dApp CIP-68.
-
-## 7. Quyền sở hữu token và quyền quản lý metadata
-
-Trong mô hình này, cần phân biệt:
-
-- **Người giữ user token**: ví hiện có token đại diện cho NFT.
-- **Author**: payment key hash được ghi nhận trong metadata record khi mint.
-
-Người giữ user token có thể khác author nếu token được chuyển đi. Quyền update/remove trong project được ràng buộc với author, không tự động đi theo mỗi lần chuyển user token.
-
-Giao diện có thể ẩn thao tác không phù hợp để người dùng dễ hiểu. Tuy nhiên, giao diện không phải lớp bảo vệ cuối cùng: transaction vẫn cần được smart contract kiểm tra trên chain. Ngược lại, việc ví giữ user token cũng không tự động chứng minh ví ấy có quyền sửa metadata.
-
-## 8. Ranh giới tin cậy và các giả định
-
-Khi phân tích một dApp, hãy hỏi:
-
-1. Dữ liệu nào là state có thẩm quyền? Trong module này, record metadata gắn với store UTxO.
-2. Ai có quyền thay đổi state? Author được ghi nhận và phải đáp ứng quy tắc của hợp đồng.
-3. Vai trò nào ký giao dịch? Người dùng ký bằng ví của mình.
-4. Thành phần nào chỉ hỗ trợ? Frontend, builder và provider giúp tạo/đọc giao dịch nhưng không thay validator.
-5. Điều gì xảy ra nếu dữ liệu query bị cũ? Transaction có thể cần được dựng lại dựa trên UTxO mới.
-6. Có thông tin nào công khai? Datum và lịch sử transaction trên blockchain không nên được coi là dữ liệu bí mật.
-
-Một giao dịch được dựng thành công ở frontend chưa chắc được ledger chấp nhận. Ngược lại, frontend hoặc indexer bị gián đoạn không đồng nghĩa contract đã đổi quy tắc; đó có thể chỉ là lỗi ở tầng hiển thị hoặc truy vấn.
-
-## 9. Phạm vi và giới hạn của mô hình
-
-- Mỗi issuer có identity theo policy/store riêng; không có tên asset duy nhất toàn mạng.
-- Quyền update/remove gắn với author; việc chuyển user token không đổi author.
-- Burn chỉ đóng toàn bộ cặp reference/user token.
-- Metadata được lưu công khai trên chain.
-- Giao diện phụ thuộc dịch vụ đọc blockchain để cập nhật danh sách và chi tiết tài sản.
-- Đây là mô hình phục vụ học tập. Triển khai thực tế cần đánh giá thêm khả năng phục hồi của dịch vụ, trải nghiệm người dùng, phí, chính sách metadata, quản trị khóa và threat model.
-
-## 10. Ví dụ kiến trúc: tạo và cập nhật một asset
-
-Alice muốn tạo một asset có tên “Dragon #001”:
-
-1. Alice điền tên và các trường metadata trên giao diện.
-2. Ứng dụng xác định issuer đang kết nối và chuẩn bị một transaction mint.
-3. Ví của Alice hiển thị yêu cầu để Alice xem và ký.
-4. Transaction tạo user token cho người nhận, reference token cùng metadata tại store và output phí.
-5. Ledger kiểm tra transaction và ghi nhận các output nếu hợp lệ.
-6. Ứng dụng truy vấn store để đọc metadata và hiển thị asset.
-7. Khi Alice cập nhật mô tả, transaction mới tiêu store UTxO cũ và tạo UTxO mới giữ reference token cùng datum mới.
-8. User token vẫn là tài sản người nhận đang nắm giữ; record mới tiếp tục ghi nhận author ban đầu.
-
-Điểm quan trọng của ví dụ là mỗi thành phần làm đúng một phần việc: frontend thu thập và trình bày, builder chuẩn bị transaction, ví ký, provider hỗ trợ truy vấn, còn ledger và smart contract xác thực.
-
-## 11. Câu hỏi tự kiểm tra
-
-1. Vì sao mô hình tách reference token và user token?
-2. Metadata của asset được tìm thấy thông qua thành phần nào?
-3. Khi update, vì sao cần một UTxO mới thay vì sửa UTxO cũ?
-4. Nếu Bob nhận user token từ Alice, Bob có tự trở thành author không? Vì sao?
-5. Provider/indexer khác smart contract ở điểm nào?
-6. Tại sao frontend kiểm tra quyền không thay được kiểm tra on-chain?
-7. Một tên asset giống nhau dưới hai policy ID khác nhau có nhất thiết là cùng một asset không?
-8. Burn trong module này kết thúc những thành phần nào?
-
-## 12. Phân tích sâu một transaction dưới góc nhìn kiến trúc
-
-Ở Bài 1, ta chưa cần đọc cách transaction được viết bằng code. Ta có thể hiểu transaction bằng cách hỏi ba câu hỏi kiến trúc:
-
-1. **State nào đang được tiêu hoặc được tạo?** Với Mint, state store và cặp token mới được tạo. Với Update, store state cũ bị tiêu và state mới được tạo. Với Burn, store state bị đóng và cặp token bị burn.
-2. **Ai phải đồng ý?** Ví thực hiện chữ ký của issuer/author theo action; quyền này khác với việc ai đang xem asset hoặc ai đang giữ user token.
-3. **Ledger có thể tự xác minh điều gì?** Các quy tắc được mã hóa trong smart contract và điều kiện giao thức có thể được xác minh bởi ledger. Một lời hứa ở giao diện hoặc dữ liệu trả về từ indexer không thay thế được bước này.
-
-### 12.1. Trước khi Mint: dữ liệu nào đã có, dữ liệu nào sắp được tạo?
-
-Trước transaction Mint, ứng dụng biết dữ liệu do người dùng cung cấp, ví đang kết nối, network và cấu hình tích hợp. Ứng dụng cần dùng các dữ liệu ấy để đề xuất transaction:
-
-- tên logic của asset;
-- metadata ban đầu;
-- issuer sẽ ký;
-- nơi nhận user token;
-- policy/store mà ứng dụng sẽ dùng;
-- platform address và fee theo cấu hình.
-
-Sau khi transaction hợp lệ, chain mới có reference token, user token và store record. Trước thời điểm đó, preview trong form chỉ là dữ liệu cục bộ của trình duyệt; nó chưa phải state on-chain và chưa phải bằng chứng rằng asset đã tồn tại.
-
-### 12.2. Trong Mint: cùng một transaction nối các vai trò
-
-Mint là điểm giao nhau của nhiều thành phần:
-
-| Thành phần | Đóng góp vào Mint |
+| Trạng thái | Ý nghĩa |
 |---|---|
-| Người dùng | Cung cấp tên và metadata, chọn ký hay từ chối |
-| Frontend | Thu thập dữ liệu và cho xem preview |
-| Builder | Chuẩn bị cặp token, store output, datum, fee và signer requirement |
-| Ví | Ký transaction nếu người dùng chấp thuận |
-| Validator | Kiểm tra các invariant của cặp và record |
-| Ledger | Xác nhận transaction và tạo các UTxO mới |
-| Provider/indexer | Giúp ứng dụng tìm và hiển thị kết quả sau đó |
+| Built | Builder tạo unsigned transaction |
+| Signed | Wallet ký transaction |
+| Submitted | Transaction được gửi lên mạng và có thể nhận hash |
+| Confirmed | Ledger ghi nhận transaction hợp lệ |
 
-Một thành phần không thể “làm thay” vai trò của thành phần khác. Chẳng hạn, frontend có thể hiển thị chữ “Mint thành công” quá sớm nếu thiết kế kém; nhưng chữ đó không tạo UTxO. Tương tự, provider trả về metadata không chứng minh chữ ký hoặc luật validator đã đúng.
+`Built` không đồng nghĩa `Signed`; `Submitted` không đồng nghĩa `Confirmed`. Một indexer chậm cũng không làm thay đổi kết quả xác thực của ledger. Giao diện tốt cần thể hiện đúng các trạng thái này thay vì báo thành công ngay khi builder trả về transaction.
 
-### 12.3. Sau Mint: cách suy luận từ record đến màn hình
+### Issuer, author, holder và platform
 
-Khi asset đã được ghi nhận:
+Các vai trò sau không nên bị gộp thành một khái niệm:
 
-1. Reference token định danh store UTxO chứa metadata.
-2. Provider/indexer cho ứng dụng tìm UTxO hoặc thông tin asset.
-3. Ứng dụng diễn giải datum thành những trường có ý nghĩa đối với UI.
-4. User token được hiển thị như phần tài sản người dùng có thể nắm giữ/chuyển.
-5. Author được hiển thị như danh tính chịu trách nhiệm theo logic quản trị của project.
+- **Issuer** là danh tính dùng khi khởi tạo script/policy của module.
+- **Author** là payment key hash được ghi trong datum lúc Mint và được dùng để kiểm soát Update/Remove.
+- **Holder** là ví đang nắm user token ở thời điểm hiện tại.
+- **Platform** là địa chỉ nhận phí theo cấu hình ứng dụng.
 
-Nếu UI không hiển thị metadata, cần lần ngược theo chuỗi này: transaction có thành công không, reference output có tồn tại không, provider đã thấy output chưa, response có chứa datum không, parser có đọc đúng format không, cuối cùng component có render đúng field không.
+Khi Alice mint rồi chuyển user token cho Bob, Bob trở thành holder nhưng datum vẫn ghi author theo cấu hình lúc mint. Trong module này Bob không tự có quyền Update chỉ vì đã nhận user token. Ngược lại, author có thể vẫn quản lý record dù không còn nắm user token. Đây là một quyết định kiến trúc cần được giải thích rõ trong sản phẩm để tránh người dùng nghĩ rằng quyền quản lý tự động đi theo NFT.
 
-## 13. Cùng một asset qua ba thời điểm
+## 3. Vòng đời của asset: Mint, Update và Burn
 
-Hãy theo dõi asset “Dragon #001” qua ba thời điểm thay vì chỉ nhìn một transaction đơn lẻ.
+Một cách dễ hiểu state là theo dõi các UTxO trước và sau mỗi transaction. Cardano không sửa một UTxO tại chỗ: transaction tiêu các input hiện tại và tạo outputs mới. Vì thế “cập nhật metadata” thực tế là thay một store UTxO bằng một store UTxO tiếp diễn.
 
-### Thời điểm A: trước khi tạo
+### Mint: tạo cặp token và record ban đầu
 
-- Chưa có reference record của asset này trong store của issuer.
-- Người dùng mới có metadata trong form.
-- Chưa có transaction hash.
-- Chưa có người nhận nào có user token vừa được mint.
+Trước Mint, form có thể đã chứa asset name và metadata, nhưng những dữ liệu đó mới chỉ tồn tại trong ứng dụng. Chúng chưa chứng minh asset đã có trên chain.
 
-Thông tin trong form có thể bị thay đổi hoặc bỏ đi mà không ảnh hưởng tới blockchain.
+Trong transaction Mint theo module:
 
-### Thời điểm B: sau khi Mint được xác nhận
+1. Builder xác định issuer, policy và store address.
+2. User token prefix `222` được mint với quantity `1` và gửi đến người nhận.
+3. Reference token prefix `100` được mint với quantity `1` và gửi tới store.
+4. Store output chứa inline datum với metadata ban đầu và author.
+5. Transaction có platform fee, funding inputs, required signer và collateral theo yêu cầu.
+6. Wallet yêu cầu issuer ký; ledger và minting policy xác thực transaction.
 
-- Store có reference token và datum metadata.
-- Ví người nhận có user token.
-- Transaction hash cho phép tra cứu lần mint.
-- Author được ghi trong record.
+Chỉ sau khi transaction được xác nhận mới có thể coi cặp token và record là state on-chain. Nếu người dùng mới thấy preview trong form hoặc transaction mới được submit, đó chưa phải bằng chứng asset đã tồn tại.
 
-Đây là thời điểm ứng dụng có thể query chain để xây dựng giao diện asset. Một lần submit đơn thuần chưa đủ để kết luận đã tới trạng thái này.
+### Update: thay store state, giữ nguyên danh tính record
 
-### Thời điểm C: sau khi Update được xác nhận
+Update không phát hành lại cặp token. Transaction tiêu store UTxO cũ rồi tạo store UTxO mới, vẫn chứa reference token quantity `1` nhưng có datum metadata mới. User token không đổi chỉ vì record được cập nhật.
 
-- Reference UTxO cũ đã được tiêu.
-- Reference token tiếp tục xuất hiện trong output store mới.
-- Datum mới thay cho datum cũ trong state hiện hành.
-- User token vẫn đại diện asset; nó không phải được phát hành lại chỉ vì metadata đổi.
-- Transaction history có thêm một lần chuyển state.
+Quyền Update trong module gắn với author cũ. Transaction mới phải được author ký và output tiếp diễn phải giữ author đó. Vì UTxO cũ chỉ có thể bị tiêu một lần, dữ liệu có thể stale: ứng dụng query một reference UTxO, nhưng trước khi submit transaction khác đã Update hoặc Remove record. Khi ấy transaction dựng từ input cũ không còn phù hợp; ứng dụng phải query lại state thay vì retry mãi cùng một UTxO.
 
-Trong mô hình UTxO, lịch sử cũ không bị viết lại. State hiện hành được xác định từ UTxO chưa bị tiêu; lịch sử transaction cho phép lần theo các state trước.
+Sau Update thành công:
 
-## 14. Tình huống phân biệt quyền và trạng thái
+```text
+store UTxO cũ (ref + datum cũ) -> bị tiêu
+store UTxO mới (ref + datum mới) -> trở thành state hiện hành
+user token -> không bị phát hành lại
+```
 
-### Tình huống 1: Người giữ token không phải author
+Lịch sử cũ vẫn tồn tại trên chain; chỉ UTxO chưa bị tiêu mới đại diện state hiện hành.
 
-Alice mint asset, sau đó gửi user token cho Bob. Bob có thể là holder hiện tại. Tuy nhiên, record vẫn ghi author theo lúc Mint. Khi Bob xem metadata, ứng dụng có thể đọc record bình thường; điều đó không đồng nghĩa Bob được quyền Update.
+### Burn/Remove: đóng record và đốt toàn bộ cặp
 
-### Tình huống 2: Ví của Alice kết nối sai network
+Module chọn cách Remove toàn phần. Transaction tiêu store UTxO, burn reference token `100` và burn user token `222`. Author ký và platform fee được kiểm tra theo logic on-chain.
 
-Alice có đúng private key nhưng mở ứng dụng trên network khác. Provider có thể truy vấn một chain khác hoặc địa chỉ/script được suy ra khác. Kết quả “không thấy asset” không chứng minh asset đã bị xóa; trước hết phải xác nhận network và môi trường ứng dụng.
+Đây không phải thao tác đốt một phần quantity, cũng không phải chỉ xóa metadata nhưng giữ user token hoặc reference token lại. Nếu một ứng dụng muốn hỗ trợ loại bỏ record nhưng giữ token, hoặc burn chỉ một phần, đó là chính sách khác và cần thiết kế lại rule on-chain. Không nên giả định mọi dApp CIP-68 đều phải burn theo cách module này.
 
-### Tình huống 3: Builder thành công, indexer chưa cập nhật
+### So sánh state transition
 
-Transaction đã submit và có hash, nhưng danh sách asset chưa đổi. Có thể transaction đang chờ xác nhận hoặc indexer chưa lập chỉ mục. Cần phân biệt trạng thái transaction trên chain với trạng thái cache/query của UI.
+| Trạng thái trước | Action | Thành phần thay đổi | Trạng thái sau |
+|---|---|---|---|
+| Chưa có record | Mint | Tạo reference `100`, user `222`, datum và fee output | Store có record; người nhận có user token |
+| Có record | Update | Tiêu store UTxO cũ, tạo continuation với datum mới | Reference tiếp tục ở store; user token không đổi |
+| Có record và cặp token | Burn/Remove | Tiêu store UTxO, burn cả `100` và `222` | Không còn record hay cặp token theo mô hình này |
 
-### Tình huống 4: UI ẩn thao tác
+## 4. Những giả định, giới hạn và đánh đổi
 
-UI có thể ẩn nút Update khi author không khớp ví. Đây là cách hướng dẫn người dùng, không phải bằng chứng độc lập về quyền. Nếu một client khác vẫn dựng transaction, validator vẫn phải kiểm tra signer và state.
+Thiết kế nào cũng tối ưu một số yêu cầu và đánh đổi ở những chỗ khác. Trước khi dùng mẫu này như blueprint cho sản phẩm, cần hiểu rõ các giới hạn của nó.
 
-## 15. Quyết định kiến trúc và đánh đổi
-
-| Quyết định | Lợi ích | Đánh đổi/câu hỏi cần cân nhắc |
+| Quyết định trong module | Lợi ích | Đánh đổi hoặc giới hạn |
 |---|---|---|
-| Tách reference token và user token | Metadata record không phụ thuộc trực tiếp vào ví đang giữ user token | Ứng dụng phải liên kết đúng cặp và query đúng reference record |
-| Lưu metadata on-chain | Dữ liệu có thể được xác minh và truy xuất từ chain | Dữ liệu công khai, phát sinh chi phí và giới hạn kích thước |
-| Ghi author lúc Mint | Có danh tính để kiểm tra quyền quản trị metadata | Quyền không tự chuyển theo user token; cần giải thích rõ với người dùng |
-| Mỗi issuer có policy/store riêng | Phân tách namespace theo issuer | Không tạo được tên độc quyền toàn mạng chỉ bằng mô hình này |
-| Dùng provider/indexer để query | Frontend truy vấn thuận tiện hơn | Dữ liệu có thể trễ, lỗi hoặc không sẵn sàng; cần xử lý trạng thái query |
-| Thu platform fee trong transaction | Fee được gắn với từng action theo thiết kế | Cần phân biệt platform fee với network fee và minimum ADA |
+| Tách reference token và user token | Metadata record không phụ thuộc trực tiếp vào ví đang giữ user token | App phải liên kết đúng cặp và tìm đúng record |
+| Lưu metadata trong datum on-chain | State có thể kiểm tra và truy vấn từ blockchain | Dữ liệu công khai, transaction tốn phí và output có giới hạn |
+| Author được ghi lúc Mint | Có danh tính rõ để kiểm tra quyền quản lý record | Quyền không tự chuyển khi user token đổi chủ |
+| Policy/store phụ thuộc issuer/cấu hình | Tạo namespace theo script parameter | Không tạo tên duy nhất toàn Cardano |
+| Query qua provider/indexer | Đơn giản hóa việc tìm asset cho frontend | Có thể trễ, lỗi hoặc không sẵn sàng |
+| Thu platform fee trong transaction | Fee được kiểm tra cùng action | Cần phân biệt platform fee, network fee và minimum ADA |
+| Remove burn toàn bộ cặp | Không để record/token rời rạc theo flow hiện tại | Không hỗ trợ xóa record mà vẫn giữ token |
 
-Không có một kiến trúc duy nhất phù hợp mọi sản phẩm. Khi thay đổi một lựa chọn, hãy xem xét ảnh hưởng tới policy ID, store address, quyền update, cách query, trải nghiệm ví và khả năng tương thích dữ liệu cũ.
+Tên asset chỉ được kiểm tra trong namespace mà builder đang query. Nếu hai issuer có hai policy ID khác nhau, cùng một chuỗi tên vẫn tạo ra hai asset unit khác nhau. Module không cung cấp registry toàn mạng để giữ tên độc quyền.
 
-## 16. Câu hỏi kiến trúc khi bắt đầu thiết kế một CIP-68 dApp
+Provider/indexer là thành phần phục vụ đọc dữ liệu, nên response có thể đến trễ hoặc có hình dạng không như ứng dụng mong đợi. Ứng dụng cần validate response và phân biệt lỗi query với state on-chain. Dữ liệu indexer không phải source of truth cho việc validator đã chấp nhận transaction hay chưa.
 
-Trước khi viết code, nhóm phát triển nên thống nhất:
+Fee cũng có nhiều loại:
 
-1. Asset name được giới hạn và chuẩn hóa như thế nào?
-2. Metadata gồm field nào, version ra sao, giới hạn kích thước thế nào?
-3. Ai là author và author có được chuyển giao hay không?
-4. Việc chuyển user token có ảnh hưởng tới quyền quản lý record không?
-5. Update có được phép xóa hoặc thêm field metadata không?
-6. Burn đóng cả cặp hay chỉ đóng reference record?
-7. Platform fee là bao nhiêu, ai nhận và có thay đổi theo thời gian không?
-8. DApp query trạng thái từ provider nào và phản ứng ra sao nếu provider lỗi?
-9. Giao diện phân biệt “đã submit” và “đã xác nhận” như thế nào?
-10. Người dùng có thể xác minh policy ID, store address và transaction hash ở đâu?
+- **Platform fee** là khoản trả theo cấu hình ứng dụng và được validator kiểm tra.
+- **Network fee** là phí giao dịch Cardano.
+- **Minimum ADA** là lượng ADA cần để output đáp ứng điều kiện ledger.
 
-Nếu chưa trả lời được các câu hỏi này, việc bắt đầu từ form hoặc transaction builder dễ tạo ra một ứng dụng có UX đẹp nhưng chính sách tài sản không rõ.
+Một transaction có thể trả đúng platform fee nhưng vẫn thiếu ADA để hoàn tất output hoặc network fee. Tương tự, hiển thị phí trong UI không tự chứng minh output fee nằm đúng địa chỉ.
 
-## 17. Tóm tắt
+Trước khi thiết kế dApp, hãy quyết định: ai là author; quyền có đi theo holder không; metadata có field/version nào; field nào được cập nhật; Remove có burn toàn phần không; provider nào được dùng; UI phân biệt submit/confirm ra sao; và người dùng xác minh policy ID, store address, transaction hash ở đâu. Nếu những quyết định này chưa rõ, code frontend có thể trông hoàn thiện nhưng chính sách tài sản vẫn mơ hồ.
 
-- CIP-68 tách reference token lưu record metadata khỏi user token đại diện tài sản có thể chuyển.
-- Metadata nằm cùng reference token trong store UTxO.
-- Mint tạo cặp và record; Update thay store state; Burn/Remove kết thúc toàn bộ cặp theo thiết kế module.
-- Issuer, author, người giữ user token và platform là các vai trò cần phân biệt.
-- Frontend, builder, ví và provider hỗ trợ người dùng; ledger cùng smart contract quyết định tính hợp lệ on-chain.
-- Bài 1 tập trung vào kiến trúc. Hãy chuyển sang Bài 2 để xem các quy tắc on-chain và Bài 3 để theo dõi off-chain/frontend.
+## 5. Ví dụ, câu hỏi tự kiểm tra và điểm chuyển sang bài sau
 
-## 18. Bài tập cuối bài
+Hãy theo dõi “Dragon #001” qua ba trạng thái.
 
-Hoàn thành ba câu hỏi ngắn sau bằng lời của bạn:
+**Trước Mint:** Alice điền tên và metadata trên giao diện. Chưa có store UTxO, chưa có reference token, chưa có user token mới và chưa có transaction hash. Alice có thể sửa hoặc bỏ form mà không làm thay đổi blockchain.
 
-1. Vẽ sơ đồ luồng `Mint` gồm người dùng, frontend, builder, ví, Cardano ledger và provider/indexer. Ghi rõ thành phần nào tạo dữ liệu, thành phần nào ký và thành phần nào xác thực.
-2. So sánh reference token, user token và author: mỗi thành phần giữ vai trò gì sau khi user token được chuyển sang ví khác?
-3. Phân tích luồng `Update`: UTxO/store state nào bị tiêu, UTxO nào được tạo, reference và user token thay đổi thế nào, và ai phải ký?
+**Sau Mint được xác nhận:** Store có reference token cùng datum. Người nhận có user token. Datum ghi author theo payment key hash của issuer. Transaction hash cho phép tra cứu giao dịch đã tạo state này. Nếu indexer chưa cập nhật, UI có thể chưa hiển thị ngay dù cần phân biệt độ trễ query với kết quả ledger.
+
+**Sau Update được xác nhận:** Store UTxO cũ bị tiêu và UTxO mới được tạo với reference token cùng metadata mới. User token vẫn là tài sản người nhận đang nắm. Author vẫn giữ nguyên. Lịch sử transaction cho phép lần lại các state cũ; state hiện hành nằm trong UTxO mới chưa bị tiêu.
+
+Từ ví dụ này, có thể tự kiểm tra:
+
+1. Vì sao module cần cả reference token lẫn user token?
+2. Metadata nằm ở đâu và thành phần nào giúp ứng dụng truy vấn nó?
+3. Vì sao Update tạo UTxO mới thay vì sửa UTxO cũ?
+4. Nếu Bob nhận user token từ Alice, Bob có tự trở thành author không?
+5. Khác biệt giữa transaction đã submit và transaction đã được xác nhận là gì?
+6. Nếu UI chưa thấy metadata, cần kiểm tra transaction, store UTxO, provider, parser hay component trước?
+7. Cùng một tên asset dưới hai policy ID khác nhau có nhất thiết là cùng một asset không?
+8. Burn/Remove trong module này kết thúc những thành phần nào?
+
+Khi có thể trả lời các câu hỏi đó, bạn đã có mô hình kiến trúc để đọc code. Ở Bài 2, hãy chuyển mỗi khái niệm thành predicate cụ thể trong Aiken: pair token nào được chấp nhận, ai cần ký, output nào phải tồn tại và phí được xác minh như thế nào. Ở Bài 3, hãy lần theo cách frontend và builder tạo transaction để đáp ứng các điều kiện đó.
