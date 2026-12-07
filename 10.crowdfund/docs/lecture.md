@@ -23,12 +23,6 @@ stateDiagram-v2
 
 Trạng thái Funding/Failed/Successful được suy ra từ datum, tổng đóng góp và thời gian; không có enum status riêng.
 
-## Kiến thức nền tảng: thư viện `logical-mechanism/Assist`
-
-Crowdfund khai báo thư viện [`logical-mechanism/Assist` phiên bản `v0.5.1`](../onchain/aiken.toml) làm dependency. Thư viện cung cấp các building block/helper có thể tái sử dụng trong validator Aiken. Tuy nhiên, mã Crowdfund hiện tại chưa import module nào từ thư viện; các helper `payment_pkh`, `output_datum`, `sum_contributions`, `check_donate` và `find_removed` được triển khai trực tiếp bằng Aiken stdlib.
-
-Khi tích hợp `Assist`, cần kiểm tra API của đúng phiên bản, import module cụ thể và viết test cho mỗi behavior thay thế helper tự viết. Khai báo dependency hoặc một `use` không được coi là bằng chứng tự động rằng validator đã áp dụng đúng thư viện.
-
 ## Bài 2: Lũy kế contribution
 
 Khi contributor góp lần nữa, off-chain builder gộp amount vào cặp địa chỉ cũ. Khi reclaim, builder tạo output trả amount cho ví và xóa cặp đó khỏi datum. Validator kiểm tra cả số dư ADA lẫn cấu trúc danh sách, nên chỉ sửa datum mà không chuyển tiền sẽ fail.
