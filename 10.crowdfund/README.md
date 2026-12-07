@@ -116,6 +116,7 @@ Một chiến dịch gây quỹ thường diễn ra như sau:
 ## 🛠 Công nghệ sử dụng
 
 - `Aiken` cho smart contract logic
+- `logical-mechanism/Assist v0.5.1` được khai báo như dependency Aiken; validator hiện tại chủ yếu dùng Aiken stdlib và các helper tự triển khai
 - `MeshJS` cho offchain transaction builder và wallet integration
 - Frontend lấy toàn bộ UTxO và collateral từ browser wallet để hỗ trợ account đa địa chỉ; seed phrase không được dùng trên server
 - `Next.js` + `React` + `Tailwind CSS` cho frontend

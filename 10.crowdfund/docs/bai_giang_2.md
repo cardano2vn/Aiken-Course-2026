@@ -429,7 +429,46 @@ and {
 
 `Date.now()` ở trình duyệt có thể giúp UI quyết định có nên hiện nút, nhưng người dùng có thể thay frontend hoặc đồng hồ máy. Validator chỉ tin validity range trong transaction đã được ledger kiểm tra. Builder quy đổi POSIX milliseconds sang slot theo Preprod; validator so sánh range đã được đưa vào transaction.
 
-## 8. Các invariant và giới hạn implementation hiện tại
+## 8. Thư viện `logical-mechanism/Assist`
+
+### Dependency khác với import
+
+Project khai báo `logical-mechanism/assist` trong `aiken.toml` và ghi package `v0.5.1` trong `aiken.lock`. Đây là dependency có sẵn cho project, chưa đồng nghĩa với việc validator đã sử dụng thư viện.
+
+```toml
+[[dependencies]]
+name = "logical-mechanism/assist"
+version = "v0.5.1"
+source = "github"
+```
+
+Khi muốn dùng một module của thư viện, code Aiken phải có `use` tương ứng với API của version đang cài. Không nên import một module theo trí nhớ hoặc copy đường dẫn từ một version khác.
+
+### Assist có thể hỗ trợ ra sao?
+
+`Assist` hướng tới việc cung cấp building block có thể tái sử dụng. Phụ thuộc vào module được chọn, thư viện có thể giúp kiểm tra các giá trị transaction, thao tác address/asset hoặc rút gọn helper thường gặp trong validator.
+
+Trong Crowdfund hiện tại, các helper đã được viết trực tiếp trong `crowdfund.ak`:
+
+- `output_datum` decode inline datum;
+- `payment_pkh` lấy payment key hash;
+- `sum_contributions` tính tổng ADA theo datum;
+- `check_donate` đối chiếu danh sách contribution khi Donate;
+- `find_removed` xác nhận đúng một contributor bị xóa.
+
+Những helper này không mang tên module `Assist`, dù thư viện có thể cung cấp các giải pháp tương tự ở một module hoặc API khác.
+
+Khi cân nhắc thay helper tự viết bằng `Assist`, cần so sánh rõ:
+
+1. kiểu dữ liệu đầu vào và đầu ra;
+2. thứ tự danh sách và cách xử lý duplicate;
+3. cách helper xử lý thiếu datum, interval hoặc signer;
+4. kết quả mong đợi trong test hợp lệ và test bị từ chối;
+5. khả năng đọc và bảo trì code trong team.
+
+Đối với bài học, cách triển khai hiện tại ưu tiên code rõ ràng và có thể đọc trực tiếp theo từng invariant. `Assist` là lựa chọn tối ưu khi một helper phổ biến đã được thư viện cung cấp và đã được test, không phải lý do bắt buộc để thay đổi toàn bộ validator.
+
+## 9. Các invariant và giới hạn implementation hiện tại
 
 ### Những gì validator bảo đảm
 
@@ -455,7 +494,7 @@ Validator check        = điều kiện thực thi bởi chain
 
 Nếu một luật là điều kiện bắt buộc về tài sản, hãy đánh giá xem nó cần nằm ở validator hay không; không nên mặc định kiểm tra UI đã đủ.
 
-## 9. Đọc test Aiken
+## 10. Đọc test Aiken
 
 Test nằm trong [validators/tests/crowdfund.ak](../onchain/validators/tests/crowdfund.ak). Một test hợp lệ dựng transaction rồi gọi validator:
 
@@ -543,7 +582,7 @@ cd onchain
 aiken check
 ```
 
-## 10. Checklist phân tích một transaction
+## 11. Checklist phân tích một transaction
 
 Khi đọc action bất kỳ, điền bảng sau trước khi đọc hết code:
 
@@ -557,7 +596,7 @@ Khi đọc action bất kỳ, điền bảng sau trước khi đọc hết code:
 | Identity token? | Giữ một | Giữ, hoặc burn nếu donor cuối | Burn |
 | Điều kiện thời gian? | Upper bound trước deadline | Lower bound sau deadline | Không kiểm tra deadline |
 
-## 10.1. Giải thích code Aiken từng đoạn
+## 11.1. Giải thích code Aiken từng đoạn
 
 ### Đầu mint/spend: destructure transaction context
 
@@ -728,7 +767,7 @@ Không có datum mới vì campaign được đóng. Payout phải nhận toàn 
 
 Validator không tin tên action trong UI hay lời khai từ builder. Nó đọc transaction context và xác nhận quan hệ giữa input, output, datum, token, chữ ký và validity range. Điểm cốt lõi của Crowdfund là mỗi state transition phải bảo toàn các invariant: contribution phải khớp với ADA, contributor/beneficiary đúng người ký, và campaign chỉ đóng qua nhánh được phép.
 
-## 13. Bài tập cuối bài
+## 14. Bài tập cuối bài
 
 Hoàn thành ba bài ngắn sau:
 

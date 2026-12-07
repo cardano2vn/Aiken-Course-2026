@@ -16,6 +16,7 @@ Phạm vi mỗi bài được giữ riêng: Bài 1 chỉ trình bày kiến trú
    - Mô hình campaign, beneficiary, contributor, goal và deadline.
    - UTxO làm state, datum ghi contribution và identity token nhận diện campaign.
    - State machine suy ra từ tổng đóng góp và thời gian.
+   - Giới thiệu dependency `logical-mechanism/Assist`; phân biệt khai báo thư viện, import và code thực tế đang sử dụng.
 2. [Bài 2: On-chain code và cơ chế xử lý chiến dịch](./bai_giang_2.md)
    - [Video 10.2: On-chain Code và Cơ chế xử lý chiến dịch](https://www.youtube.com/watch?v=w5ZReX7uyY8)
    - Phân tích `Create`, `Donate`, `Reclaim`, `Withdraw` và `Close`.

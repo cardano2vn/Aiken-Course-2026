@@ -266,6 +266,30 @@ Một thao tác trong Crowdfund đi qua các lớp:
 
 Vì vậy, kiểm tra ở UI và builder hữu ích cho trải nghiệm, nhưng các luật quyết định quyền và số tiền phải được validator enforce.
 
+### 10.2. Giới thiệu thư viện `logical-mechanism/Assist`
+
+`logical-mechanism/Assist` là thư viện Aiken cung cấp các helper, kiểu dữ liệu và quy tắc lập trình phổ biến để giảm code lặp lại trong validator. Thư viện có thể hỗ trợ các tác vụ như thao tác trên transaction context, datum, address, asset hoặc validity range. Việc sử dụng helper giúp code ngắn gọn và thống nhất hơn, nhưng logic dự án vẫn phải được kiểm tra bằng test và không được thay thế bởi việc “gọi một thư viện đã tồn tại”.
+
+Trong module này, dependency được khai báo trong [`onchain/aiken.toml`](../onchain/aiken.toml):
+
+```toml
+[[dependencies]]
+name = "logical-mechanism/assist"
+version = "v0.5.1"
+source = "github"
+```
+
+Sau khi khai báo dependency, Aiken ghi package này vào `onchain/aiken.lock`. Khi cần dùng thư viện, phải import module cụ thể theo API của đúng phiên bản được khai báo; không copy namespace từ version khác.
+
+Quan trọng: mã Crowdfund hiện tại **chưa import module nào** từ `Assist`. Các helper trong validator, như `payment_pkh`, `output_datum`, `sum_contributions`, `check_donate` và `find_removed`, đều là code triển khai trực tiếp bằng Aiken stdlib. Vì vậy, khi đọc dự án hiện tại:
+
+- `Assist` đã được cài như dependency;
+- `aiken build/check` có thể tải package này;
+- validator hiện hành không phụ thuộc trực tiếp vào hàm nào của `Assist`;
+- không nên kết luận một helper tự viết là helper của `Assist`.
+
+Lợi ích của việc tìm hiểu `Assist` nằm ở khả năng tái sử dụng các pattern đã được kiểm chứng ở các dự án Aiken khác. Khi tích hợp, cần thực hiện từng bước: kiểm tra API đúng version, import module cụ thể, viết test cho behavior của helper, rồi thay thế helper tự viết chỉ nếu behavior và kiểu dữ liệu hoàn toàn tương ứng. Nếu chỉ đổi dependency mà không cần `Assist` trong code, thư viện không làm thay đổi luật validator hiện tại.
+
 ## 11. Những giới hạn cần biết trước khi mở rộng
 
 - Demo gây quỹ bằng ADA, chưa hỗ trợ nhiều native asset.
