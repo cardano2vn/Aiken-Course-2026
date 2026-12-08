@@ -431,9 +431,13 @@ and {
 
 ## 8. Thư viện `logical-mechanism/Assist`
 
-### Dependency khác với import
+### 8.1. Assist là thư viện gì?
 
-Project khai báo `logical-mechanism/assist` trong `aiken.toml` và ghi package `v0.5.1` trong `aiken.lock`. Đây là dependency có sẵn cho project, chưa đồng nghĩa với việc validator đã sử dụng thư viện.
+`logical-mechanism/Assist` là thư viện mã nguồn mở dành cho Aiken, bổ sung các hàm chuyên biệt bên cạnh những module chuẩn của Aiken. Thư viện tập hợp các thao tác thường gặp khi viết smart contract Cardano: đọc và tìm dữ liệu trong transaction, kiểm tra chữ ký, so sánh tài sản, xác thực khoản payout, xử lý địa chỉ và làm việc với một số kiểu dữ liệu phổ biến.
+
+Thay vì tự viết lại các thao tác tổng quát này trong từng hợp đồng, lập trình viên có thể import module phù hợp rồi tập trung vào các invariant riêng của ứng dụng. Assist không thay thế validator: các hàm được gọi vẫn trở thành một phần của logic Aiken được biên dịch, còn validator vẫn chịu trách nhiệm quyết định transaction có hợp lệ hay không.
+
+Trong dự án, phiên bản được khai báo là `v0.5.1`:
 
 ```toml
 [[dependencies]]
@@ -442,31 +446,38 @@ version = "v0.5.1"
 source = "github"
 ```
 
-Khi muốn dùng một module của thư viện, code Aiken phải có `use` tương ứng với API của version đang cài. Không nên import một module theo trí nhớ hoặc copy đường dẫn từ một version khác.
+Phiên bản này thuộc nhánh hỗ trợ Plutus V3 và tương thích với Aiken `v1.1.4` trở lên. Nên tra tài liệu đúng phiên bản đang cài vì tên module, hàm và kiểu dữ liệu có thể khác giữa các phiên bản.
 
-### Assist có thể hỗ trợ ra sao?
+### 8.2. Các nhóm module
 
-`Assist` hướng tới việc cung cấp building block có thể tái sử dụng. Phụ thuộc vào module được chọn, thư viện có thể giúp kiểm tra các giá trị transaction, thao tác address/asset hoặc rút gọn helper thường gặp trong validator.
+Các module được chia theo chủ đề, nên có thể import riêng phần cần dùng:
 
-Trong Crowdfund hiện tại, các helper đã được viết trực tiếp trong `crowdfund.ak`:
+- **`cardano/`**: tiện ích cho dữ liệu Cardano như address, datum, transaction, minting và `Value`. Ví dụ, `cardano/tx` có các thao tác kiểm tra signer, multisig và input; `cardano/value` chuyển đổi, so sánh hoặc biến đổi giá trị tài sản.
+- **`validation/`**: helper để tìm input/output và datum trong transaction, đếm dữ liệu, hoặc xác nhận payout. Ví dụ, `validation/find` hỗ trợ tìm output theo address; `validation/payout` kiểm tra khoản chi.
+- **`types/`**: các kiểu dữ liệu và tiện ích cho những chủ đề như token, wallet, CIP-68, registry và thời gian.
+- **`maths/`**: các hàm toán học, logic Boolean và mạch tính toán có thể tái sử dụng.
 
-- `output_datum` decode inline datum;
-- `payment_pkh` lấy payment key hash;
-- `sum_contributions` tính tổng ADA theo datum;
-- `check_donate` đối chiếu danh sách contribution khi Donate;
-- `find_removed` xác nhận đúng một contributor bị xóa.
+Một module thường được import bằng `use`, rồi gọi hàm thông qua tên module:
 
-Những helper này không mang tên module `Assist`, dù thư viện có thể cung cấp các giải pháp tương tự ở một module hoặc API khác.
+```aiken
+use cardano/value
+use validation/payout
 
-Khi cân nhắc thay helper tự viết bằng `Assist`, cần so sánh rõ:
+let required_value = assets.from_lovelace(10_000_000)
+let has_required_value = value.contains(output.value, required_value)
+let beneficiary_paid =
+  payout.at_least(beneficiary, required_value, transaction.outputs)
+```
 
-1. kiểu dữ liệu đầu vào và đầu ra;
-2. thứ tự danh sách và cách xử lý duplicate;
-3. cách helper xử lý thiếu datum, interval hoặc signer;
-4. kết quả mong đợi trong test hợp lệ và test bị từ chối;
-5. khả năng đọc và bảo trì code trong team.
+`value.contains(total, target)` xác nhận `total` chứa ít nhất số lượng của từng asset trong `target`. `payout.at_least(address, value, outputs)` tìm một output gửi tới đúng địa chỉ và chứa ít nhất giá trị yêu cầu. Vì vậy, hàm payout này không cộng gộp nhiều output để đạt ngưỡng; nếu hợp đồng cần quy tắc khác, phải chọn hoặc xây dựng phép kiểm tra phù hợp. Thư viện cũng có `payout.exact` cho trường hợp cần một output khớp chính xác cả địa chỉ lẫn `Value`.
 
-Đối với bài học, cách triển khai hiện tại ưu tiên code rõ ràng và có thể đọc trực tiếp theo từng invariant. `Assist` là lựa chọn tối ưu khi một helper phổ biến đã được thư viện cung cấp và đã được test, không phải lý do bắt buộc để thay đổi toàn bộ validator.
+### 8.3. Cách chọn và kiểm chứng helper
+
+Khi dùng Assist trong một validator, trước hết xác định chính xác invariant cần kiểm tra rồi tra module và chữ ký hàm trong tài liệu của phiên bản tương ứng. Tiếp theo, cần hiểu rõ hàm tìm một phần tử hay tổng hợp cả danh sách, so sánh bằng hay lớn hơn/bằng, và cách xử lý trường hợp không tìm thấy dữ liệu. Những khác biệt nhỏ này có thể làm thay đổi điều kiện chấp nhận transaction.
+
+Helper dùng chung giúp giảm mã lặp, nhưng không tự đảm bảo quy tắc nghiệp vụ của ứng dụng là đúng. Hãy kiểm tra kết quả bằng các test cho trường hợp hợp lệ, thiếu asset, sai người nhận, số lượng không đủ và các biên dữ liệu liên quan; sau đó chạy `aiken check` để xác nhận module và kiểu dữ liệu được dùng đúng.
+
+Tham khảo [mã nguồn và tài liệu Assist v0.5.1](https://github.com/logical-mechanism/assist/tree/v0.5.1) để xem đầy đủ API và ví dụ.
 
 ## 9. Các invariant và giới hạn implementation hiện tại
 
