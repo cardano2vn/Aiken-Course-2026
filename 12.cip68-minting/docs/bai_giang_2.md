@@ -233,6 +233,19 @@ let names_valid =
 
 Điều này đòi hỏi reference name có prefix `100`, user name có prefix `222`, và hậu tố sau prefix phải tương ứng. Hai token đều có prefix đúng nhưng suffix khác nhau vẫn không tạo thành một cặp hợp lệ.
 
+Label CIP-68 là quy ước tên tài sản, không thay thế các phép kiểm tra của validator. Contract phải tự kiểm tra pair, quantity, store output, chữ ký, datum và fee theo chính sách của ứng dụng. Vì vậy, khi đánh giá transaction, cần đối chiếu predicate trong [`contract.ak`](../onchain/validators/contract.ak), không suy ra rằng chỉ có prefix `100/222` là đã thỏa toàn bộ quy tắc CIP-68 hay chính sách của project.
+
+Có thể tách trách nhiệm thành bốn lớp:
+
+| Lớp | Kiểm tra hoặc cung cấp điều gì? | Ví dụ trong module |
+|---|---|---|
+| Quy ước CIP-68/CIP-67 | Nhận diện vai trò token qua label và quan hệ name | Reference `100`, user `222`, cùng suffix |
+| Validator Aiken | Enforce các predicate đã viết trong contract | Quantity, issuer/author, datum, store output, platform fee |
+| Builder/frontend | Chọn dữ liệu và tạo transaction phù hợp với flow ứng dụng | Chọn receiver của user token, chọn UTxO, mã hóa datum |
+| Ledger | Kiểm tra transaction theo protocol và thực thi validator | Cân bằng value, xác thực chữ ký và chấp nhận hoặc reject |
+
+Nếu một yêu cầu nghiệp vụ chỉ được kiểm tra ở builder, người dùng có thể tạo transaction theo cách khác để bỏ qua kiểm tra đó. Ngược lại, không nên gán cho validator một điều kiện mà predicate thực tế không hề kiểm tra.
+
 ### Nhánh Mint
 
 Nhánh Mint tìm store output mang reference token quantity `1` tại địa chỉ store:
@@ -281,6 +294,19 @@ and {
 8. Có một platform output đúng address với ít nhất mức fee yêu cầu.
 
 `list.find()` tìm một output thỏa điều kiện địa chỉ và quantity. Sau đó `author_of()` đọc datum của output được chọn. Validator không lấy author từ form hoặc từ một trường do builder khai báo riêng; nó đọc giá trị từ output transaction thực tế.
+
+### Đọc một transaction Mint mẫu
+
+Giả sử issuer Alice tạo asset `Hydra NFT`. Builder dựng một transaction có hai asset được mint dưới cùng policy:
+
+```text
+reference token (100, Hydra NFT): +1
+user token      (222, Hydra NFT): +1
+```
+
+Trong outputs, reference token được khóa tại store address cùng inline datum có metadata và `author = Alice`; user token được gửi tới receiver do builder chọn; một output khác trả platform fee. Khi minting purpose chạy, validator không nhìn vào tên asset trên form. Nó lọc mint field theo policy, xác nhận hai tên tạo thành pair, quantity của mỗi token bằng `1`, tìm store output mang reference token, đọc author từ datum, rồi kiểm tra issuer ký và fee đúng địa chỉ.
+
+Lưu ý ranh giới: validator xác nhận user token được mint đúng lượng, nhưng không ràng buộc địa chỉ nhận user token trong nhánh Mint. Việc chọn receiver thuộc transaction builder; nếu sản phẩm yêu cầu chỉ một địa chỉ cụ thể được nhận token, điều kiện đó cần được enforce on-chain bằng predicate bổ sung và test tương ứng.
 
 ### Nhánh Burn của minting purpose
 
@@ -447,6 +473,31 @@ Không có store continuation được yêu cầu ở nhánh Remove. Nếu trans
 
 Transaction chỉ đúng theo flow toàn phần khi cả hai phần đều cùng thỏa. Đây là một ví dụ quan trọng về cách nhiều validator purpose có thể kiểm tra những khía cạnh khác nhau của cùng một transaction.
 
+### Walkthrough Burn/Remove
+
+Giả sử store UTxO hiện tại chứa reference token `100 + Dragon01`, datum có `author = Alice`, còn ví Alice nắm user token `222 + Dragon01`. Khi builder tạo Burn, transaction dự kiến có cấu trúc:
+
+```text
+Inputs:
+  - store UTxO chứa reference token và datum
+  - wallet UTxO chứa user token, dùng để cân bằng burn
+
+Mint:
+  - reference token: -1
+  - user token:      -1
+
+Outputs:
+  - platform fee
+  - change còn lại (nếu có)
+
+Signer:
+  - author payment key hash của Alice
+```
+
+Trong transaction này có hai lần kiểm tra độc lập. Minting purpose `Burn` xác nhận tên token tạo thành cặp, cả hai lượng mint đều là `-1`, và inputs có store reference tương ứng. Spending purpose `Remove` đọc datum của store input, xác nhận Alice ký, kiểm tra cả hai token bị burn và platform fee được trả. Ledger đồng thời kiểm tra value của các inputs/outputs cân bằng được giao dịch.
+
+Nếu chỉ burn hai token mà không tiêu store UTxO, minting purpose không tìm thấy reference input phù hợp. Nếu tiêu store UTxO mà không burn đủ cặp, `Remove` thất bại. Nếu author không ký hoặc fee đến sai địa chỉ, spending purpose từ chối transaction dù minting purpose đã chấp nhận phần burn.
+
 ---
 
 ## 5. Đọc test như đặc tả hành vi
@@ -524,6 +575,16 @@ Một số giới hạn nên nhớ khi diễn giải contract:
 - Module Remove burn cả reference và user token; không có partial burn trong flow này.
 - `expect` là điều kiện hình dạng, không phải giá trị mặc định hoặc fallback.
 - Test mô tả hành vi code hiện tại; nếu requirement thay đổi, phải sửa contract và test thay vì chỉ sửa giao diện.
+
+### Ma trận: contract enforce gì và builder phụ trách gì?
+
+| Action | Contract xác minh | Builder/UI hỗ trợ | Điều không nên mặc định |
+|---|---|---|---|
+| Mint | Pair `100/222`, quantity `+1`, issuer ký, author của store datum khớp issuer, platform fee đúng | Chọn receiver, tạo outputs, encode metadata, chọn funding/collateral | Validator không ràng buộc user token phải tới receiver cụ thể |
+| Update | Một store input và một continuation, author ký, reference token tiếp tục, author không đổi, fee đúng | Tìm reference UTxO, tạo datum mới, dùng ví author | Contract không giới hạn chỉ một metadata field được sửa |
+| Burn/Remove | Burn đủ cặp, tiêu store UTxO, author ký và fee đúng | Kiểm tra ví có user token, dựng mint âm và chọn collateral | Holder user token không tự trở thành author |
+
+Ma trận này giúp tách lỗi do transaction builder khỏi điều kiện enforce trên chain. Ví dụ, nếu UI chỉ cho Alice bấm Update thì đó chưa phải luật. Luật là predicate kiểm tra author từ datum cũ có nằm trong signer list hay không. Tương tự, nếu builder gửi user token tới Alice nhưng validator không kiểm tra địa chỉ output ấy, một transaction được dựng thủ công vẫn có thể chọn receiver khác, miễn thỏa các điều kiện on-chain còn lại.
 
 ### Tóm tắt state transition
 

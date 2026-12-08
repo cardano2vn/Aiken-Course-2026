@@ -12,7 +12,7 @@ Sau bài này, học viên có thể giải thích vì sao module dùng hai toke
 
 Một NFT thường cần những thông tin để người dùng nhận biết và ứng dụng hiển thị, chẳng hạn tên, hình ảnh, mô tả hoặc thuộc tính. Nhưng tài sản có thể cần tiếp tục tồn tại trong khi một số thông tin mô tả được cập nhật. Nếu chỉ gắn mọi thứ vào một token duy nhất, ứng dụng phải cân nhắc đồng thời hai mục đích: người dùng cần một tài sản có thể nắm giữ/chuyển giao, còn ứng dụng cần một record có thể được tìm và cập nhật theo chính sách rõ ràng.
 
-CIP-68 cung cấp một cách tổ chức dữ liệu trên Cardano để giải quyết sự tách biệt đó. Trong module này, một asset logic được đại diện bởi một cặp token có cùng policy ID và cùng hậu tố tên, nhưng có prefix CIP-68 khác nhau:
+[CIP-0068](https://cips.cardano.org/cip/CIP-68) là tiêu chuẩn metadata dùng datum cho native asset trên Cardano, không chỉ riêng NFT. Chuẩn mô tả cách liên kết user token với reference NFT mang datum metadata; CIP-67 quy định cách mã hóa label vào asset name. Module dùng cặp label `100` và `222` để minh họa mô hình này:
 
 | Thành phần | Prefix | Vai trò trong module | Vị trí thông thường |
 |---|---:|---|---|
@@ -20,6 +20,34 @@ CIP-68 cung cấp một cách tổ chức dữ liệu trên Cardano để giải
 | User token | `222` | Đại diện cho tài sản người dùng có thể nắm giữ/chuyển | Ví của người nhận |
 
 Hai token không phải hai NFT độc lập. Chúng là hai phần có liên hệ của cùng một asset logic. Reference token giúp xác định UTxO chứa record; user token là phần người dùng tương tác như một tài sản trong ví. Cùng policy ID và cùng phần hậu tố cho phép ứng dụng liên kết đúng cặp. Prefix giúp phân biệt chức năng của từng token.
+
+### Ví dụ nhận diện một cặp asset
+
+Giả sử issuer tạo một asset có hậu tố `Dragon01` dưới policy `P`. Hai asset name sẽ có cùng phần hậu tố nhưng khác label:
+
+```text
+P + label 100 + Dragon01  -> reference NFT
+P + label 222 + Dragon01  -> user token
+```
+
+Khi frontend tìm metadata của user token, nó không tìm datum trong chính user token ở ví người dùng. Thay vào đó, ứng dụng dùng policy và hậu tố để tìm reference token tại store address, rồi đọc datum từ UTxO đang giữ reference token đó. Mối liên kết này giúp một asset unit được chuyển từ Alice sang Bob mà record metadata vẫn nằm ở store.
+
+Tên asset cũng không duy nhất trên toàn Cardano chỉ vì chuỗi hậu tố giống nhau. Asset unit được xác định bởi cả policy ID lẫn asset name. Nếu policy ID khác, `Dragon01` dưới hai policy là hai asset unit khác nhau. Module không xây dựng registry toàn mạng để khóa tên hoặc ngăn issuer khác dùng cùng chuỗi tên.
+
+### CIP-25 và CIP-68: metadata được đặt ở đâu?
+
+Cả CIP-25 lẫn CIP-68 đều giúp các ứng dụng Cardano diễn giải metadata của asset, nhưng chúng đặt dữ liệu ở những vị trí khác nhau. CIP-25 thường gắn metadata vào transaction tạo asset. CIP-68 dùng một reference NFT để trỏ tới output chứa datum metadata; output này trở thành state mà ứng dụng có thể query, còn validator có thể kiểm tra khi transaction tham chiếu hoặc tiêu UTxO đó.
+
+| Khía cạnh | CIP-25 | CIP-68 trong module |
+|---|---|---|
+| Vị trí metadata | Metadata của transaction mint | Datum của store UTxO chứa reference token |
+| Cách tìm metadata | Đọc metadata gắn với transaction/asset | Tìm reference token rồi đọc datum ở UTxO tương ứng |
+| Cập nhật dữ liệu | Không phải continuation datum của một UTxO | Có thể tiêu store UTxO cũ và tạo state mới theo luật validator |
+| Quyền chỉnh sửa | Không định nghĩa quyền cập nhật state của ứng dụng | Validator và ứng dụng quyết định ai được cập nhật |
+
+Điểm khác biệt không có nghĩa CIP-68 tự động làm metadata có thể sửa. Khả năng Update chỉ xuất hiện khi reference token được khóa bằng một script cho phép continuation phù hợp. Nếu script không cho phép tiêu output ấy, metadata sẽ không thể được cập nhật theo luồng này. Trong module, author phải ký Update và datum mới phải giữ nguyên author.
+
+CIP-68 quy ước cách biểu diễn và tra cứu metadata, nhưng không tự quyết định ai được cập nhật record, có thu platform fee hay cách burn tài sản. Những quyền hạn đó do ứng dụng và validator thiết kế; trong module này, author trong datum được dùng làm căn cứ cho Update và Remove.
 
 Có thể hình dung một record như sau:
 
@@ -38,6 +66,16 @@ Mô hình này tách **quyền nắm giữ token** khỏi **quyền quản lý m
 ### Metadata là state công khai
 
 Metadata được lưu trong datum gắn với reference token tại store UTxO. Datum là dữ liệu có cấu trúc mà contract và ứng dụng cùng diễn giải; nó không chỉ là một object JSON tùy ý. Trong module, record có các cặp key/value, trường `author` và version schema. Frontend mã hóa metadata trước khi đưa vào transaction; contract yêu cầu có thể giải mã datum theo kiểu CIP-68 và đọc được author.
+
+Có thể chia dữ liệu thành ba nhóm để tránh gộp mọi thứ vào một khái niệm “metadata”:
+
+| Nhóm dữ liệu | Ví dụ trong module | Dùng để làm gì? |
+|---|---|---|
+| Metadata hiển thị | `name`, `description`, `image` | Giao diện mô tả asset cho người dùng |
+| Author | Payment key hash của issuer lúc Mint | Validator xác định ai được Update hoặc Remove |
+| Version | Số version trong cấu trúc CIP-68 | Giúp parser biết schema datum đang dùng |
+
+Các trường hiển thị có thể thay đổi qua Update theo logic ứng dụng, còn author được giữ nguyên trong implementation này. Version là một phần của cấu trúc record, không phải một quyền hạn. Ảnh hoặc nội dung lớn thường được tham chiếu bằng URI thay vì lưu toàn bộ bytes của file vào datum; khi đó blockchain lưu URI, còn tính sẵn sàng của file phụ thuộc nơi lưu trữ.
 
 Vì datum và lịch sử transaction nằm trên blockchain, nên hãy xem chúng là dữ liệu công khai. Không đưa mnemonic, private key, thông tin cá nhân nhạy cảm hoặc dữ liệu cần giữ bí mật vào metadata. Nếu giá trị metadata trỏ tới nội dung ngoài chain, chẳng hạn ảnh qua URL, tính sẵn sàng của nội dung còn phụ thuộc hạ tầng lưu trữ bên ngoài; record on-chain không tự bảo đảm URL luôn tồn tại.
 
@@ -154,6 +192,17 @@ Thiết kế nào cũng tối ưu một số yêu cầu và đánh đổi ở nh
 | Remove burn toàn bộ cặp | Không để record/token rời rạc theo flow hiện tại | Không hỗ trợ xóa record mà vẫn giữ token |
 
 Tên asset chỉ được kiểm tra trong namespace mà builder đang query. Nếu hai issuer có hai policy ID khác nhau, cùng một chuỗi tên vẫn tạo ra hai asset unit khác nhau. Module không cung cấp registry toàn mạng để giữ tên độc quyền.
+
+### Quyền author và hệ quả khi mất khóa
+
+Quyền Update/Remove gắn với payment key hash được ghi làm author tại thời điểm Mint, không tự chuyển cùng user token. Thiết kế này dễ hiểu và có thể kiểm tra bằng chữ ký, nhưng tạo ra một số hệ quả vận hành:
+
+- Nếu author mất private key, holder vẫn có thể giữ và chuyển user token, nhưng không thể thay metadata hoặc thực hiện Remove theo chính sách hiện tại.
+- Nếu private key của author bị lộ, người khác có thể tạo chữ ký hợp lệ cho các action mà validator cho phép, kể cả cập nhật metadata hoặc burn cặp token.
+- Module không có cơ chế khôi phục author, nhiều chữ ký, guardian hay thời gian chờ trước khi thay đổi metadata.
+- Muốn quyền đi theo holder, dùng multisig hoặc có quy trình khôi phục thì cần thiết kế lại datum và predicate; chỉ sửa giao diện không đủ để thay đổi quyền on-chain.
+
+Do đó, cần quyết định trước khi phát hành asset xem author là cá nhân, tổ chức hay một script governance. Một private key đơn giản cho demo, nhưng không mặc nhiên là lựa chọn phù hợp cho bộ sưu tập hoặc tài sản cần tồn tại lâu dài.
 
 Provider/indexer là thành phần phục vụ đọc dữ liệu, nên response có thể đến trễ hoặc có hình dạng không như ứng dụng mong đợi. Ứng dụng cần validate response và phân biệt lỗi query với state on-chain. Dữ liệu indexer không phải source of truth cho việc validator đã chấp nhận transaction hay chưa.
 

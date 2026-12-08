@@ -431,13 +431,17 @@ and {
 
 ## 8. Thư viện `logical-mechanism/Assist`
 
-### 8.1. Assist là thư viện gì?
+### 8.1. Assist giải quyết vấn đề gì?
 
-`logical-mechanism/Assist` là thư viện mã nguồn mở dành cho Aiken, bổ sung các hàm chuyên biệt bên cạnh những module chuẩn của Aiken. Thư viện tập hợp các thao tác thường gặp khi viết smart contract Cardano: đọc và tìm dữ liệu trong transaction, kiểm tra chữ ký, so sánh tài sản, xác thực khoản payout, xử lý địa chỉ và làm việc với một số kiểu dữ liệu phổ biến.
+`logical-mechanism/Assist` là thư viện mã nguồn mở dành cho Aiken, bổ sung các hàm chuyên biệt bên cạnh những module chuẩn. Các hàm được tổ chức thành module nhỏ để lập trình viên có thể tái sử dụng thao tác phổ biến khi viết validator: tìm input/output, kiểm tra signer, đối chiếu `Value`, xác nhận payout, làm việc với datum và một số kiểu dữ liệu Cardano.
 
-Thay vì tự viết lại các thao tác tổng quát này trong từng hợp đồng, lập trình viên có thể import module phù hợp rồi tập trung vào các invariant riêng của ứng dụng. Assist không thay thế validator: các hàm được gọi vẫn trở thành một phần của logic Aiken được biên dịch, còn validator vẫn chịu trách nhiệm quyết định transaction có hợp lệ hay không.
+Trong validator, những thao tác đó thường xuất hiện lặp đi lặp lại. Chẳng hạn, một giao dịch cần tìm input theo `OutputReference`, xác nhận output trả tiền cho đúng địa chỉ, hoặc kiểm tra output có chứa đủ một nhóm asset. Helper đóng gói thao tác tổng quát để code nghiệp vụ tập trung hơn vào câu hỏi: *điều kiện nào phải luôn đúng để state transition được chấp nhận?*
 
-Trong dự án, phiên bản được khai báo là `v0.5.1`:
+Assist không tự tạo hay gửi transaction. Đây là thư viện Aiken; các hàm được gọi sẽ được biên dịch cùng validator và chạy trong quá trình ledger đánh giá script. Vì thế, helper không thay validator, cũng không thay thế việc thiết kế invariant, viết test và xem xét chi phí thực thi.
+
+### 8.2. Khai báo package, import module và chọn phiên bản
+
+Dự án ghim phiên bản `v0.5.1` trong `onchain/aiken.toml` và `onchain/aiken.lock`:
 
 ```toml
 [[dependencies]]
@@ -446,38 +450,210 @@ version = "v0.5.1"
 source = "github"
 ```
 
-Phiên bản này thuộc nhánh hỗ trợ Plutus V3 và tương thích với Aiken `v1.1.4` trở lên. Nên tra tài liệu đúng phiên bản đang cài vì tên module, hàm và kiểu dữ liệu có thể khác giữa các phiên bản.
+Ba khái niệm cần phân biệt:
 
-### 8.2. Các nhóm module
+1. **Dependency** khai báo package và phiên bản mà project phụ thuộc.
+2. **Lock file** ghi phiên bản cụ thể được resolve để các lần build dùng cùng nguồn thư viện.
+3. **`use` trong file `.ak`** import module hoặc hàm cụ thể vào mã nguồn.
 
-Các module được chia theo chủ đề, nên có thể import riêng phần cần dùng:
+Ví dụ cài package cho một project mới và kiểm tra API:
 
-- **`cardano/`**: tiện ích cho dữ liệu Cardano như address, datum, transaction, minting và `Value`. Ví dụ, `cardano/tx` có các thao tác kiểm tra signer, multisig và input; `cardano/value` chuyển đổi, so sánh hoặc biến đổi giá trị tài sản.
-- **`validation/`**: helper để tìm input/output và datum trong transaction, đếm dữ liệu, hoặc xác nhận payout. Ví dụ, `validation/find` hỗ trợ tìm output theo address; `validation/payout` kiểm tra khoản chi.
-- **`types/`**: các kiểu dữ liệu và tiện ích cho những chủ đề như token, wallet, CIP-68, registry và thời gian.
-- **`maths/`**: các hàm toán học, logic Boolean và mạch tính toán có thể tái sử dụng.
+```bash
+aiken packages add logical-mechanism/assist --version v0.5.1
+aiken check
+```
 
-Một module thường được import bằng `use`, rồi gọi hàm thông qua tên module:
+Phiên bản `v0.5.1` thuộc nhánh hỗ trợ Plutus V3 và tương thích với Aiken `v1.1.4` trở lên. Cần tra tài liệu đúng phiên bản vì module, hàm và kiểu dữ liệu có thể thay đổi. Lệnh `aiken docs` có thể tạo tài liệu API cục bộ từ package đã cài; `aiken check` giúp xác nhận import, kiểu dữ liệu và test của project.
+
+### 8.3. Bản đồ module
+
+Các nhóm module trong Assist được chia theo loại dữ liệu và nhiệm vụ:
+
+| Nhóm | Một số module | Dùng để làm gì? |
+|---|---|---|
+| `cardano/` | `addresses`, `datum`, `minting`, `tx`, `value` | Thao tác với địa chỉ, datum, transaction, mint field và giá trị tài sản |
+| `validation/` | `count`, `find`, `payout` | Đếm hoặc tìm dữ liệu trong transaction và kiểm tra khoản chi |
+| `types/` | `cip68`, `moment`, `registry`, `token`, `wallet` | Các kiểu dữ liệu, cấu trúc metadata và tiện ích theo domain |
+| `maths/` | `boolean`, `circuits`, `constants`, `routines` | Phép toán và biểu thức logic có thể tái sử dụng |
+
+Không cần import cả thư viện. Chỉ import module liên quan giúp người đọc nhìn thấy nguồn của helper và giới hạn phạm vi phụ thuộc trong code:
 
 ```aiken
 use cardano/value
 use validation/payout
-
-let required_value = assets.from_lovelace(10_000_000)
-let has_required_value = value.contains(output.value, required_value)
-let beneficiary_paid =
-  payout.at_least(beneficiary, required_value, transaction.outputs)
 ```
 
-`value.contains(total, target)` xác nhận `total` chứa ít nhất số lượng của từng asset trong `target`. `payout.at_least(address, value, outputs)` tìm một output gửi tới đúng địa chỉ và chứa ít nhất giá trị yêu cầu. Vì vậy, hàm payout này không cộng gộp nhiều output để đạt ngưỡng; nếu hợp đồng cần quy tắc khác, phải chọn hoặc xây dựng phép kiểm tra phù hợp. Thư viện cũng có `payout.exact` cho trường hợp cần một output khớp chính xác cả địa chỉ lẫn `Value`.
+Với cách import này, `value.contains(...)` là helper trong module thao tác `Value`, còn `payout.at_least(...)` thuộc nhóm xác thực payout. Khi đọc code của người khác, hãy lần theo tên module trước để biết hàm làm việc trên kiểu dữ liệu nào; sau đó xem chữ ký và phần mô tả của hàm trong tài liệu đúng phiên bản.
 
-### 8.3. Cách chọn và kiểm chứng helper
+### 8.4. So sánh `Value` và xác nhận payout
 
-Khi dùng Assist trong một validator, trước hết xác định chính xác invariant cần kiểm tra rồi tra module và chữ ký hàm trong tài liệu của phiên bản tương ứng. Tiếp theo, cần hiểu rõ hàm tìm một phần tử hay tổng hợp cả danh sách, so sánh bằng hay lớn hơn/bằng, và cách xử lý trường hợp không tìm thấy dữ liệu. Những khác biệt nhỏ này có thể làm thay đổi điều kiện chấp nhận transaction.
+`Value` trên Cardano có thể gồm lovelace và nhiều native asset. So sánh hai `Value` không chỉ là so tổng số lượng token; cần kiểm tra từng policy ID, asset name và quantity cần thiết.
 
-Helper dùng chung giúp giảm mã lặp, nhưng không tự đảm bảo quy tắc nghiệp vụ của ứng dụng là đúng. Hãy kiểm tra kết quả bằng các test cho trường hợp hợp lệ, thiếu asset, sai người nhận, số lượng không đủ và các biên dữ liệu liên quan; sau đó chạy `aiken check` để xác nhận module và kiểu dữ liệu được dùng đúng.
+`value.contains(total, target)` trả về `True` khi `total` chứa ít nhất lượng của từng asset trong `target`. Ví dụ, một validator có thể xác nhận continuation output giữ đủ một token bắt buộc:
 
-Tham khảo [mã nguồn và tài liệu Assist v0.5.1](https://github.com/logical-mechanism/assist/tree/v0.5.1) để xem đầy đủ API và ví dụ.
+```aiken
+use cardano/assets.{Value}
+use cardano/value
+
+fn keeps_required_assets(actual: Value, required: Value) -> Bool {
+  value.contains(actual, required)
+}
+```
+
+Helper này kiểm tra quan hệ “chứa ít nhất”, không đòi hai `Value` bằng nhau. Nếu cần kiểm tra chính xác toàn bộ value, hãy dùng phép so sánh phù hợp với requirement thay vì diễn giải `contains` thành equality.
+
+Nhóm `validation/payout` có hai dạng kiểm tra hữu ích:
+
+```aiken
+use cardano/address.{Address}
+use cardano/assets.{Value}
+use cardano/transaction.{Output}
+use validation/payout
+
+fn recipient_gets_minimum(
+  recipient: Address,
+  required: Value,
+  outputs: List<Output>,
+) -> Bool {
+  payout.at_least(recipient, required, outputs)
+}
+```
+
+`payout.at_least` tìm **một output** đúng địa chỉ và chứa ít nhất `required`. Nó không cộng gộp nhiều output cùng địa chỉ. Ví dụ, nếu cần payout 10 ADA, hai output mỗi output 5 ADA không thỏa một lần gọi helper này. `payout.exact` cũng tìm một output, nhưng đòi cả address lẫn `Value` bằng chính xác giá trị truyền vào. Hai hàm trả Boolean; việc không tìm thấy payout không tự tạo output thay thế.
+
+Trước khi chọn helper, hãy trả lời: giao thức yêu cầu “ít nhất” hay “đúng bằng”? Có chấp nhận nhiều output không? Asset cần kiểm tra là một output hay tổng các output? Đây là những quyết định nghiệp vụ, không thể suy ra chỉ từ tên hàm.
+
+### 8.5. Signer, multisig và tìm input/output
+
+Module `cardano/tx` có các hàm kiểm tra chữ ký. Ví dụ `verify_multisig(signatories, owners, threshold)` đếm số phần tử trong `owners` xuất hiện trong danh sách signer rồi so với ngưỡng:
+
+```aiken
+use aiken/crypto.{VerificationKeyHash}
+use cardano/tx
+
+fn enough_owners_signed(
+  signatories: List<VerificationKeyHash>,
+  owners: List<VerificationKeyHash>,
+  threshold: Int,
+) -> Bool {
+  tx.verify_multisig(signatories, owners, threshold)
+}
+```
+
+Hàm này kiểm tra số chữ ký đạt ngưỡng; nó không xác thực toàn bộ cấu hình multisig thay cho ứng dụng. Khi dùng, cần bảo đảm danh sách `owners` không có phần tử trùng, `threshold` dương và không lớn hơn số owner hợp lệ. Nếu owner bị lặp, một helper đếm từng phần tử trong list có thể làm kết quả khác với ý nghĩa “số người độc lập đã ký”.
+
+Module `validation/find` hỗ trợ tra cứu dữ liệu, ví dụ:
+
+```aiken
+use cardano/transaction.{Input, OutputReference, Transaction}
+use validation/find
+
+fn find_seed_input(
+  transaction: Transaction,
+  seed: OutputReference,
+) -> Input {
+  find.input_by_ref(transaction.inputs, seed)
+}
+```
+
+`input_by_ref` trả về input khớp reference; nếu không tìm thấy, hàm thất bại thay vì trả một giá trị mặc định. Một số helper `find` khác trả phần tử đầu tiên khớp address hoặc điều kiện value. Vì vậy, nếu invariant yêu cầu **đúng một** output, tìm thấy “một output đầu tiên” chưa đủ: cần kiểm tra thêm số lượng phần tử phù hợp, như cách dùng `expect [output]` hoặc đếm list trong Aiken.
+
+### 8.6. Liên hệ các helper với một giao dịch Crowdfund
+
+Có thể dùng các nhóm hàm trên để phân tích những câu hỏi transaction thường gặp trong một ứng dụng gây quỹ:
+
+| Câu hỏi cần xác minh | Nhóm helper có thể tham khảo | Điều kiện vẫn cần xác định |
+|---|---|---|
+| Seed có thực sự bị tiêu không? | `validation/find` hoặc `cardano/tx` | Reference nào được chấp nhận và khi nào thiếu input phải làm script fail |
+| Output có chứa đủ asset/payout không? | `cardano/value`, `validation/payout` | Kiểm tra một output hay cộng tổng; địa chỉ nào được xem là người nhận |
+| Có đủ signer theo ngưỡng không? | `cardano/tx` | Danh sách owner hợp lệ, uniqueness và quy tắc threshold |
+| Có tiếp tục đúng state campaign không? | Kết hợp helper dữ liệu với predicate riêng | Beneficiary, goal, deadline và contribution nào phải bất biến |
+
+Assist cung cấp thao tác tổng quát, nhưng không biết ý nghĩa của `Donate`, `Reclaim` hay `Withdraw` nếu ứng dụng không định nghĩa. Chẳng hạn, kiểm tra output có đủ ADA cho payout chưa chứng minh contributor bị xóa đúng khỏi datum; kiểm tra signer đạt threshold cũng chưa chứng minh người ký có quyền cho action cụ thể. Validator cần ghép các predicate phù hợp để chứng minh toàn bộ state transition.
+
+### 8.7. Ví dụ cụ thể với transaction Crowdfund
+
+Các ví dụ dưới đây dùng một campaign minh họa: Alice là beneficiary, campaign UTxO có 125 ADA, token thưởng có policy `policy_id` và asset name `asset_name`. Đây là các pattern để hiểu API Assist; mỗi hợp đồng cần chọn helper và điều kiện theo đúng luật nghiệp vụ của mình.
+
+#### Ví dụ 1: xác nhận beneficiary nhận đủ ADA
+
+Khi campaign thành công, yêu cầu đặt ra là có một output trả ít nhất 125 ADA tới đúng địa chỉ Alice:
+
+```aiken
+let required_payout = assets.from_lovelace(125_000_000)
+let paid =
+  payout.at_least(
+    alice_address,
+    required_payout,
+    transaction.outputs,
+  )
+```
+
+`paid` là `True` nếu có **một output** thỏa cả hai điều kiện: địa chỉ bằng `alice_address` và lovelace trong output không dưới `125_000_000`. Ví dụ:
+
+| Outputs liên quan | Kết quả | Lý do |
+|---|---:|---|
+| Alice nhận 125 ADA trong một output | `True` | Đúng địa chỉ và đủ ngưỡng |
+| Alice nhận 130 ADA trong một output | `True` | Hàm kiểm tra “ít nhất”, không yêu cầu bằng đúng |
+| Alice nhận 60 ADA và 65 ADA trong hai output | `False` | Hàm không cộng gộp nhiều output |
+| Bob nhận 130 ADA | `False` | Đủ tiền nhưng sai địa chỉ |
+
+Nếu quy tắc yêu cầu payout đúng bằng một `Value` cụ thể, có thể xem `payout.exact`. Nếu muốn cộng các output trước khi so sánh, cần viết phép tổng hợp phù hợp rồi kiểm tra; không thể kỳ vọng `payout.at_least` tự làm việc đó.
+
+#### Ví dụ 2: kiểm tra một `Value` có giữ đủ nhiều loại tài sản
+
+Giả sử continuing output phải giữ ít nhất 8 ADA và 4 token. Giá trị thực tế có 10 ADA và 5 token:
+
+```aiken
+let required =
+  assets.from_lovelace(8_000_000)
+    |> assets.merge(assets.from_asset(policy_id, asset_name, 4))
+
+let actual =
+  assets.from_lovelace(10_000_000)
+    |> assets.merge(assets.from_asset(policy_id, asset_name, 5))
+
+let has_required_value = value.contains(actual, required)
+```
+
+Ở ví dụ này, `has_required_value` là `True`: từng thành phần trong `required` đều hiện diện với quantity đủ lớn trong `actual`. Nếu `actual` chỉ có 3 token dù vẫn có 10 ADA, kết quả là `False`. Helper kiểm tra theo từng asset unit, không so sánh tổng quy đổi ra ADA và không coi hai token khác policy/name là cùng một tài sản.
+
+#### Ví dụ 3: kiểm tra multisig M-of-N
+
+Một treasury có ba owner là Alice, Bob và Carol, đặt ngưỡng `2`. Nếu transaction có chữ ký Alice và Carol, hai owner trong danh sách đã ký nên predicate trả `True`:
+
+```aiken
+let owners = [alice_pkh, bob_pkh, carol_pkh]
+let signed_by = transaction.extra_signatories
+let enough_signatures =
+  tx.verify_multisig(signed_by, owners, 2)
+```
+
+Nếu chỉ Alice ký, kết quả là `False`; Bob ký nhưng không nằm trong `owners` cũng không làm tăng số owner đã ký. Hàm chỉ so signer list với owner list và đếm phần tử khớp. Hợp đồng vẫn phải kiểm tra cấu hình trước đó: owner không trùng, ngưỡng lớn hơn `0`, và ngưỡng không vượt số owner hợp lệ. Nếu không, danh sách có duplicate hoặc ngưỡng không hợp lý có thể làm kết quả khác ý nghĩa “M trong N người”.
+
+#### Ví dụ 4: tìm seed input bằng `OutputReference`
+
+Khi Create dùng một UTxO làm seed, transaction phải thực sự tiêu đúng reference đó. Với `seed_ref` là `T#0`, helper tìm input có transaction ID `T` và output index `0`:
+
+```aiken
+let seed_input =
+  find.input_by_ref(transaction.inputs, seed_ref)
+```
+
+Nếu `T#0` có trong `transaction.inputs`, hàm trả về `Input` để validator có thể tiếp tục kiểm tra output hoặc value của input ấy. Nếu không tìm thấy, helper thất bại thay vì trả một input giả. Đây là khác biệt quan trọng so với hàm trả `Option`: dùng `find.input_by_ref` có nghĩa “không thấy input thì transaction này không hợp lệ” trong luồng gọi đó.
+
+### 8.8. Cách đánh giá và kiểm thử helper
+
+Khi cân nhắc một helper, đọc chữ ký hàm và xác định ít nhất bốn điểm:
+
+1. **Đầu vào:** hàm nhận một `Output`, danh sách output, `Value` hay `Transaction`?
+2. **Phạm vi tìm kiếm:** trả phần tử đầu tiên, kiểm tra toàn danh sách hay cộng gộp?
+3. **Điều kiện so sánh:** chính xác bằng, lớn hơn/bằng hay chỉ tồn tại?
+4. **Khi thiếu dữ liệu:** trả `False`, `Option`, hay thất bại bằng `fail`?
+
+Sau đó viết test dương cho transaction đúng và test âm cho từng trường hợp biên có ý nghĩa: thiếu signer, sai address, thiếu asset, quantity chưa đủ, input không tồn tại hoặc danh sách có duplicate. Helper giúp giảm code lặp nhưng không tự chứng minh cách ghép helper thành quy tắc nghiệp vụ là chính xác. Vì hàm chạy on-chain, cần xét thêm chi phí execution và tránh quét list lớn nhiều lần nếu có thể.
+
+Tham khảo [mã nguồn Assist v0.5.1](https://github.com/logical-mechanism/assist/tree/v0.5.1) và [tài liệu API](https://www.logicalmechanism.io/docs/index.html) để xem chữ ký hàm, mô tả và test của từng module.
 
 ## 9. Các invariant và giới hạn implementation hiện tại
 

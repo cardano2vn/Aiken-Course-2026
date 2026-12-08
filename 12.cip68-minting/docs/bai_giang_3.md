@@ -164,6 +164,17 @@ policy ID + 222 + hex("Hydra Course 2026")
 
 Hai asset unit là hai dạng tài sản khác nhau nhưng có cùng phần name hậu tố.
 
+Đây là quy ước tên trong [CIP-0068](https://cips.cardano.org/cip/CIP-68): reference NFT là điểm để tìm datum metadata của user token. Metadata không nằm trong asset unit của user token, nên luồng query cần tìm reference token tại store address rồi đọc datum tương ứng.
+
+Ví dụ với tên `Hydra NFT`, UTF-8 bytes của phần tên là `4879647261204e4654`. CIP-67 mã hóa label `100` bằng `000643b0` và label `222` bằng `000de140`, vì vậy hai phần asset name được hình dung như sau:
+
+```text
+reference asset name = 000643b0 + 4879647261204e4654
+user asset name      = 000de140 + 4879647261204e4654
+```
+
+Policy ID được ghép trước asset name để tạo asset unit đầy đủ. Hai token thuộc cùng một cặp khi có cùng policy ID và cùng hậu tố, nhưng label cho biết token nào là reference và token nào là user token. Trong code, các helper `CIP68_100()` và `CIP68_222()` áp dụng label; không nên tự nối chuỗi `"100"` hay `"222"` vào asset unit vì label trên chain là byte encoding theo CIP-67.
+
 Ràng buộc hiện tại giới hạn tên ở tối đa 28 bytes UTF-8:
 
 ```ts
@@ -231,6 +242,42 @@ Một số chi tiết quan trọng:
 - Key và value của metadata được encode thành bytes.
 - Datum có constructor `0`.
 - Phần số `1` đại diện cho version trong schema module.
+
+Ví dụ object ở form:
+
+```ts
+{
+    name: "Hydra NFT",
+    image: "ipfs://example/dragon.png",
+}
+```
+
+sẽ được builder chuyển thành datum có cấu trúc khái niệm:
+
+```text
+Constr 0 [
+  Map [
+    Bytes("name")   -> Bytes("Hydra NFT"),
+    Bytes("image")  -> Bytes("ipfs://example/dragon.png"),
+    Bytes("author") -> Bytes(issuer payment key hash)
+  ],
+  Int(1)
+]
+```
+
+Object JSON chỉ là dạng thuận tiện cho giao diện. Transaction không mang nguyên object đó như JSON text; builder encode key/value thành Plutus Data, thêm author và version, rồi ghi datum vào store output. Khi query lại, parser/provider phải giải mã đúng cấu trúc này để UI dựng lại metadata. Nếu frontend encode một kiểu nhưng validator hoặc parser kỳ vọng kiểu khác, transaction có thể bị từ chối hoặc asset không hiển thị đúng.
+
+### Theo dấu dữ liệu từ form tới output
+
+| Dữ liệu lúc bắt đầu | Builder biến đổi hoặc bổ sung | Nơi xuất hiện trong transaction | Khi query lại |
+|---|---|---|---|
+| Asset name do người dùng nhập | Kiểm tra byte length, encode UTF-8 sang hex, thêm CIP-68 label | Asset name của reference token và user token | Provider trả asset unit; frontend giải mã name để hiển thị |
+| Metadata object | Encode key/value thành bytes, thêm author và version | Inline datum của store output | Parser đọc datum hoặc metadata đã được provider chuẩn hóa |
+| Wallet address | Trích payment key hash | Required signer; author của datum khi Mint | So payment key hash trong datum với ví khi Update/Remove |
+| Policy ID | Lấy từ mint script đã parameterize | Policy ID đứng trước asset name trong unit | Dùng để lọc đúng token và liên kết reference/user pair |
+| Store address | Tính từ spending script | Địa chỉ giữ reference token và datum | Query UTxO tại store để lấy state hiện hành |
+
+Các phép biến đổi có thứ tự: tên phải được encode trước khi thêm label; script phải được parameterize trước khi biết policy ID/store address; metadata phải được encode đúng schema trước khi được gắn làm inline datum. Nếu một bước dùng giá trị từ artifact hoặc network khác, builder có thể tạo transaction hợp lệ về cấu trúc nhưng trỏ tới policy/store không đúng với asset mong muốn.
 
 Đây không phải identity system hoàn chỉnh. Đây là một quy tắc application-level: datum ghi một hash tác giả, rồi smart contract kiểm tra transaction dựa trên quy tắc đã parameterize.
 
@@ -1546,6 +1593,36 @@ Sau khi submit:
 ### Chặng 10: Nếu transaction reject
 
 Không xóa state ngay lập tức hoặc không gọi lại Mint. Hãy lưu action, asset name, policy ID, transaction hash (nếu có), timestamp và error phase để debug.
+
+### Walkthrough Update: thay metadata nhưng giữ cặp token
+
+Giả sử Alice đã Mint `Hydra Course 2026`. Store UTxO hiện hành chứa reference token và datum có author là payment key hash của Alice; user token đang ở ví Alice. Alice muốn đổi `image` nhưng giữ nguyên tên asset.
+
+1. UI gửi asset name và metadata mới tới server action. Đây mới là input của ứng dụng, chưa phải thay đổi trên chain.
+2. Builder dùng policy ID/store address đã parameterize để tìm UTxO chứa reference token `100`.
+3. Builder lấy payment key hash của ví Alice, tạo datum mới và gắn author đó vào map metadata.
+4. Transaction tiêu store UTxO cũ với redeemer `Update`; không mint lại token `100` hoặc `222`.
+5. Output tiếp diễn ở store address giữ reference token quantity `1`, có inline datum mới và có output platform fee.
+6. Wallet yêu cầu Alice ký. Validator so chữ ký với author trong datum cũ, kiểm tra reference token tiếp tục tồn tại, author của datum mới không đổi và fee đạt yêu cầu.
+7. Sau submit, ứng dụng query lại store. Khi provider trả UTxO mới, parser giải mã datum rồi UI mới hiển thị hình ảnh mới.
+
+State transition:
+
+```text
+Trước: store UTxO A#0 = ref 100 + datum(image cũ, author Alice)
+Sau:   store UTxO B#0 = ref 100 + datum(image mới, author Alice)
+       user token 222 không thay đổi
+```
+
+Validator không giới hạn Update chỉ được sửa trường `image`. Nếu transaction giữ đúng author/reference và thỏa các predicate khác, các trường metadata còn lại cũng có thể được thay đổi. Muốn bất biến như `name` phải giữ nguyên, validator cần so sánh field đó giữa datum cũ và datum mới.
+
+### Walkthrough Burn: đóng record và thu hồi cặp token
+
+Giả sử Alice vừa là author vừa đang giữ đúng một user token. Builder tìm reference UTxO tại store, kiểm tra balance user token trong ví, rồi tạo transaction tiêu store UTxO và mint lượng `-1` cho cả reference token lẫn user token.
+
+Hai purpose xác minh hai phần khác nhau: `mint(Burn)` kiểm tra pair, lượng burn và store input; `spend(Remove)` kiểm tra datum cũ, chữ ký author và platform fee. Không tạo store continuation, nên sau khi ledger xác nhận, asset pair và record không còn trong state hiện hành.
+
+Implementation hiện yêu cầu ví đang dựng Burn giữ đúng một user token, đồng thời transaction cần chữ ký của author. Vì vậy nếu Bob giữ user token còn Alice là author, việc Bob chỉ có token chưa đủ để hoàn tất Burn qua flow này; quyền holder và quyền author là hai điều kiện riêng. Hãy xác nhận rõ hậu quả trước khi ký vì action này không phải Update và không tạo lại state.
 
 ---
 
