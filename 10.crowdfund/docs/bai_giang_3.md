@@ -1,6 +1,6 @@
 # Bài 3: Off-chain, frontend và vòng đời dApp
 
-> Video: [Building with Aiken - Bài 10.3: Off-chain, Frontend và vòng đời dApp](https://www.youtube.com/watch?v=mwDCVm0FRd4)
+> Video: [Building with Aiken - Bài 10.3: Off-chain, Frontend và vòng đời dApp](https://www.youtube.com/watch?v=mwDCVm0FRd4&t=90s)
 
 ## Mục tiêu bài học
 
@@ -12,6 +12,8 @@ Sau bài này, học viên có thể:
 4. Hiểu cách chọn campaign UTxO, wallet funding UTxO và collateral.
 5. Mô tả vòng đời unsigned transaction → ký → submit → refresh.
 6. Chẩn đoán lỗi stale state, thiếu collateral, thiếu seed hoặc chưa đủ điều kiện campaign.
+
+Luồng của bài đi từ dữ liệu campaign đến kết quả trên chain: **query UTxO → giải mã datum → dựng unsigned transaction → ví ký và submit → provider/indexer phản ánh state mới để UI query lại**. Mỗi bước có một thành phần chịu trách nhiệm riêng; việc builder hoàn tất transaction chưa có nghĩa giao dịch đã được ký, được ledger chấp nhận hay đã được provider index.
 
 ## 1. Bản đồ ứng dụng
 

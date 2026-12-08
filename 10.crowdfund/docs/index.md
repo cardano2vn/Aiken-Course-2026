@@ -22,7 +22,7 @@ Phạm vi mỗi bài được giữ riêng: Bài 1 chỉ trình bày kiến trú
    - Kiểm tra signer, value, datum, identity token và validity range.
    - Đối chiếu invariant với các test Aiken và nhận diện giới hạn của validator.
 3. [Bài 3: Off-chain, frontend và vòng đời dApp](./bai_giang_3.md)
-   - [Video 10.3: Off-chain, Frontend và vòng đời dApp](https://www.youtube.com/watch?v=mwDCVm0FRd4)
+   - [Video 10.3: Off-chain, Frontend và vòng đời dApp](https://www.youtube.com/watch?v=mwDCVm0FRd4&t=90s)
    - Đọc campaign UTxO, giải mã datum và dựng transaction bằng MeshJS.
    - Kết nối ví CIP-30, ký, submit và làm mới dữ liệu trên UI.
    - Thực hành các luồng tạo campaign, donate, reclaim và withdraw.

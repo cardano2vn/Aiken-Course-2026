@@ -32,6 +32,17 @@ Campaign cần trả lời một số câu hỏi quan trọng:
 
 Trong module này, campaign được xây dựng như state trên Cardano. Tiền và trạng thái không được giữ trong một database trung tâm có quyền quyết định cuối cùng; ứng dụng đọc state từ blockchain và đề xuất transaction. Transaction chỉ hợp lệ nếu đáp ứng quy tắc on-chain.
 
+### Quy tắc vận hành của một campaign
+
+Campaign hoạt động như một quỹ có điều kiện: khi tạo, campaign ghi nhận beneficiary, goal và deadline; ADA đóng góp được khóa trong campaign UTxO cho tới khi một điều kiện kết thúc được đáp ứng.
+
+- Theo luồng builder chuẩn, contributor Donate trước deadline khi tổng contribution còn dưới goal; validator hiện có giới hạn riêng được nêu ở Mục 11.
+- Khi tổng contribution đạt goal, beneficiary có thể Withdraw; không cần chờ đến deadline.
+- Nếu deadline đã qua mà tổng contribution vẫn dưới goal, contributor có thể lần lượt Reclaim khoản của mình.
+- Deadline không tự chạy một tiến trình để đóng campaign hay hoàn tiền. Một người dùng vẫn phải tạo, ký và submit transaction tương ứng; validator xác nhận các điều kiện trước khi ledger cập nhật state.
+
+Vì vậy, “thành công” hay “thất bại” là trạng thái suy ra từ dữ liệu campaign và thời gian, còn việc chuyển sang state tiếp theo luôn cần một transaction hợp lệ.
+
 ## 2. Các vai trò trong campaign
 
 | Vai trò | Trách nhiệm | Điều cần phân biệt |
