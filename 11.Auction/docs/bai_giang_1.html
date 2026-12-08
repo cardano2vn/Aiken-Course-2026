@@ -1,134 +1,306 @@
-<!DOCTYPE html>
-<html lang="vi">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bài giảng 11.1: Kiến Trúc English Auction dApp &amp; Các Quyết Định Thiết Kế Quan Trọng</title>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/rust.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
-  <script>mermaid.initialize({startOnLoad:true, theme: 'dark'});</script>
-  <style>
-    :root {
-      --primary-color: #f59e0b;
-      --primary-hover: #d97706;
-      --bg-main: #0f172a;
-      --bg-card: #1e293b;
-      --text-main: #f8fafc;
-      --text-muted: #94a3b8;
-      --border-color: #334155;
-      --code-bg: #111827;
-      --accent-color: #fbbf24;
-    }
+<h1>Bài 11.1: Kiến Trúc English Auction dApp &amp; Các Quyết Định Thiết Kế Quan Trọng</h1>
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background-color: var(--bg-main); color: var(--text-main); line-height: 1.75; padding: 2.5rem 1.5rem; }
-    .container { max-width: 1040px; margin: 0 auto; background: var(--bg-card); padding: 3rem; border-radius: 14px; box-shadow: 0 15px 30px -5px rgba(0, 0, 0, 0.6); border: 1px solid var(--border-color); }
-    h1 { font-size: 2.25rem; color: var(--accent-color); margin-bottom: 1.5rem; padding-bottom: 0.75rem; border-bottom: 2px solid var(--border-color); line-height: 1.3; }
-    h2 { font-size: 1.65rem; color: #fbbf24; margin-top: 2.2rem; margin-bottom: 1.1rem; border-left: 4px solid #f59e0b; padding-left: 0.8rem; }
-    h3 { font-size: 1.3rem; color: #fde68a; margin-top: 1.6rem; margin-bottom: 0.8rem; }
-    p { margin-bottom: 1.25rem; color: #e2e8f0; font-size: 1.02rem; }
-    blockquote { background: #b4530915; border-left: 4px solid var(--accent-color); padding: 1.2rem 1.4rem; margin-bottom: 1.8rem; border-radius: 0 10px 10px 0; color: #fef3c7; }
-    hr { border: none; border-top: 1px solid var(--border-color); margin: 2.2rem 0; }
-    ul, ol { margin-left: 2rem; margin-bottom: 1.6rem; color: #e2e8f0; }
-    li { margin-bottom: 0.5rem; }
-    code { font-family: "Fira Code", monospace; background: rgba(15, 23, 42, 0.9); color: #f472b6; padding: 0.2rem 0.45rem; border-radius: 5px; font-size: 0.9em; border: 1px solid #334155; }
-    pre { margin-bottom: 1.6rem; border-radius: 10px; overflow-x: auto; border: 1px solid var(--border-color); background: var(--code-bg); }
-    pre code { background: transparent; padding: 1.3rem; border: none; display: block; color: #f8fafc; font-size: 0.94em; }
-    .table-container { overflow-x: auto; margin-bottom: 1.8rem; border-radius: 8px; border: 1px solid var(--border-color); }
-    table { width: 100%; border-collapse: collapse; background: #0f172a; }
-    th, td { padding: 0.85rem 1rem; text-align: left; border-bottom: 1px solid var(--border-color); font-size: 0.95rem; }
-    th { background: #1e293b; color: var(--accent-color); font-weight: 600; }
-    tr:hover { background: #1e293b90; }
-    .mermaid { background: #111827; padding: 1.8rem; border-radius: 10px; border: 1px solid var(--border-color); margin-bottom: 1.8rem; display: flex; justify-content: center; }
-    .info-box { background: rgba(245, 158, 11, 0.1); border-left: 4px solid #f59e0b; padding: 1.3rem; margin-bottom: 1.8rem; border-radius: 0 10px 10px 0; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <h1>Bài giảng 11.1: Kiến Trúc English Auction dApp &amp; Các Quyết Định Thiết Kế Quan Trọng</h1>
-    <blockquote>
-      <strong>Khóa học:</strong> Lập trình Smart Contract trên Cardano với Aiken 2026<br>
-      <strong>Module 11:</strong> English Auction Smart Contract (Sàn Đấu Giá Kiểu Anh Phi Tập Trung)<br>
-      <strong>Mục tiêu bài giảng:</strong> Nắm vững mô hình Đấu giá kiểu Anh, cỗ máy trạng thái EUTxO State Machine, cơ chế Atomic Refund, bước giá tối thiểu và 4 tầng phòng thủ an ninh EUTxO.
-    </blockquote>
-    <hr>
-    
-    <h2>1. Bối Cảnh Bài Toán &amp; Tại Sao Cần dApp Đấu Giá?</h2>
-    <p>Trong các mô hình sàn giao dịch Web3 (như Module 6 Marketplace), cơ chế bán giá cố định (Fixed Price) phát huy hiệu quả với các tài sản đại trà. Nhưng với các tài sản độc bản như NFT 1-of-1, tên miền hiếm hay tài sản thanh lý thế chấp, người bán rất khó tự định giá: nếu đặt quá cao sẽ bị ế, nếu đặt quá thấp sẽ bị mua hớ.</p>
-    <p>Mô hình <strong>Đấu giá kiểu Anh (English Auction)</strong> giải quyết bài toán này bằng cách mở cuộc cạnh tranh công khai: giá bắt đầu từ mức sàn tối thiểu và tăng dần theo từng lượt trả giá cho đến khi thời hạn kết thúc. Người trả giá cao nhất khi hết hạn sẽ giành quyền sở hữu tài sản.</p>
+<blockquote style="margin: 16px 0 24px 0;">
+  <h4>Mục tiêu bài học</h4>
+  <p>Nắm vững mô hình Đấu giá kiểu Anh (English Auction), sự khác biệt giữa Account Model (Ethereum) và EUTxO Model
+    (Cardano), vòng đời phiên đấu giá theo EUTxO State Machine, cấu trúc Datum &amp; Redeemer, các quyết định Game
+    Theory (Atomic Refund, Minimum Increment, hoàn cọc min-ADA) và 4 tầng phòng thủ bảo mật trọng yếu trên Cardano.</p>
+</blockquote>
 
-    <div class="mermaid">
-    flowchart LR
-        Seller["Người Bán (Seller)<br/>Khóa NFT + Cọc 2 ADA"] -->|startAuction| Script["Smart Contract UTxO<br/>NFT + Tiền Đấu Giá"]
-        Bidder1["Bidder 1 (Lượt đầu)<br/>Trả >= min_bid"] -->|MkBid| Script
-        Script -.->|Hoàn cọc 2 ADA ban đầu| Seller
-        Bidder2["Bidder 2 (Outbid)<br/>Trả >= Giá 1 + min_increment"] -->|MkBid| Script
-        Script -.->|Atomic Refund 100%| Bidder1
-        Script -->|Close sau Deadline| Winner["Winner (Bidder 2)<br/>Nhận NFT"]
-        Script -->|Close sau Deadline| SellerPayout["Seller<br/>Nhận 100% Tiền Thắng"]
-    </div>
+<hr />
 
-    <h2>2. So Sánh Kiến Trúc: Ethereum (Account) vs Cardano (EUTxO)</h2>
-    <div class="table-container">
-      <table>
-        <thead>
-          <tr>
-            <th>Tiêu chí</th>
-            <th>Mô hình Tài khoản (Ethereum / EVM)</th>
-            <th>Mô hình EUTxO (Cardano / Aiken)</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><strong>Lưu trữ số dư</strong></td>
-            <td>Lưu trong mapping biến trạng thái <code>balances[user]</code>.</td>
-            <td>Lưu trực tiếp trong giá trị Value của Script UTxO.</td>
-          </tr>
-          <tr>
-            <td><strong>Cơ chế hoàn tiền</strong></td>
-            <td><strong>Pull Pattern:</strong> Bắt người dùng tự gửi tx <code>withdraw()</code> để rút tiền về nhằm chống Reentrancy.</td>
-            <td><strong>Push Pattern (Atomic Refund):</strong> Hoàn trả tiền tức thì về ví người cũ ngay trong transaction của người mới.</td>
-          </tr>
-          <tr>
-            <td><strong>Trải nghiệm người dùng</strong></td>
-            <td>Bị giam vốn, tốn thêm phí gas và thao tác rút tiền.</td>
-            <td>Tối ưu: Nhận lại tiền ngay lập tức, 0 tốn gas rút.</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+<h2>📋 Mục lục bài giảng</h2>
+<ol>
+  <li><a href="#phan-1">Tổng quan Mô hình Đấu giá kiểu Anh (English Auction)</a></li>
+  <li><a href="#phan-2">So sánh Kiến trúc: Ethereum (Account Model) vs Cardano (EUTxO Model)</a></li>
+  <li><a href="#phan-3">Vòng đời Phiên Đấu Giá &amp; Mô hình EUTxO State Machine</a></li>
+  <li><a href="#phan-4">Thiết kế Cấu trúc Dữ liệu On-Chain (Datum &amp; Redeemer)</a></li>
+  <li><a href="#phan-5">Các Quyết định Kinh tế Token &amp; Game Theory</a></li>
+  <li><a href="#phan-6">Phân Tích 4 Lỗ Hổng Bảo Mật EUTxO Trọng Yếu &amp; Giải Pháp Triệt Tiêu</a></li>
+  <li><a href="#phan-7">Khung Checklist 5 Bước Thẩm Định Giao Dịch On-Chain An Toàn</a></li>
+  <li><a href="#phan-8">Thuật ngữ bài học (Glossary) &amp; Tổng kết</a></li>
+</ol>
 
-    <p>Trên Ethereum EVM, vì sợ lỗ hổng Reentrancy nên hợp đồng bắt buộc phải dùng Pull Pattern – bắt người bị outbid tự rút tiền về và chịu phí gas. Trong khi đó, trên Cardano EUTxO, chúng ta áp dụng <strong>Atomic Push Refund</strong>: Tiền của người cũ được hoàn trả về tận ví ngay trong cùng một block mà người mới đặt giá. Người tham gia không bị giam vốn và không mất một đồng phí gas nào.</p>
+<hr />
 
-    <h2>3. Vòng Đời Phiên Đấu Giá (EUTxO State Machine)</h2>
-    <div class="mermaid">
-    stateDiagram-v2
-        [*] --> INITIAL_LISTED: startAuction (Seller nộp NFT + 2 ADA cọc)
-        INITIAL_LISTED --> INITIAL_LISTED: Update min_bid (Trước Deadline & Chưa có Bid)
-        INITIAL_LISTED --> CANCELLED: Cancel (Seller thu hồi NFT + 2 ADA cọc)
-        INITIAL_LISTED --> ACTIVE_BIDDING: MkBid (Bidder 1 trả >= min_bid)
-        ACTIVE_BIDDING --> ACTIVE_BIDDING: MkBid (Bidder 2 trả >= Bid 1 + min_increment)
-        ACTIVE_BIDDING --> CLOSED_HAS_WINNER: Close (Sau Deadline)
-        CLOSED_HAS_WINNER --> [*]: Winner nhận NFT, Seller nhận Tiền Thắng
-        CANCELLED --> [*]
-    </div>
+<h2 id="phan-1">1. Tổng quan Mô hình Đấu giá kiểu Anh (English Auction)</h2>
+<p>Trong các mô hình sàn giao dịch thương mại điện tử Web3 (như Module 6 Marketplace), cơ chế mua bán giá cố định
+  (<strong>Fixed-Price Listing</strong>) phát huy hiệu quả rất cao cho các tài sản đã có giá thị trường rõ ràng (ví dụ:
+  token tiện ích, vật phẩm game đại trà). Tuy nhiên, đối với các tài sản số có tính độc bản cao (1-of-1 NFT, tác phẩm
+  nghệ thuật kỹ thuật số, tên miền quý hiếm, hoặc tài sản thanh lý nợ thế chấp), việc người bán tự định ra một mức giá
+  cố định thường dẫn đến 2 tình huống bất lợi:</p>
+<ol>
+  <li><strong>Định giá quá cao</strong>: Tài sản bị "chôn chân" trên sàn, không có thanh khoản.</li>
+  <li><strong>Định giá quá thấp</strong>: Người bán bị mất giá trị (underpriced), trong khi người mua đầu cơ mua rẻ rồi
+    bán lại chênh lệch trên thị trường thứ cấp.</li>
+</ol>
+<p>Mô hình <strong>Đấu giá kiểu Anh (English Auction)</strong> giải quyết triệt để bài toán này bằng cách mở một cuộc
+  cạnh tranh công khai: giá bắt đầu từ mức sàn tối thiểu (<code>min_bid</code>) và tăng dần theo từng lượt trả giá cho
+  đến khi thời hạn kết thúc (<code>deadline</code>). Người trả giá cao nhất khi hết hạn sẽ giành quyền sở hữu tài sản.
+</p>
+<p><em>[📸 Chèn ảnh sơ đồ: Luồng English Auction — Seller khóa NFT + cọc min-ADA (~2 ADA) qua startAuction → Bidder 1
+    đặt giá &gt;= min_bid &amp; hoàn cọc cho Seller → Bidder 2 trả &gt;= Giá 1 + min_increment &amp; Atomic Refund 100%
+    cho Bidder 1 → Close sau Deadline trao NFT cho Winner và 100% tiền thắng cho Seller]</em></p>
 
-    <h2>4. Các Quyết Định Kinh Tế Token &amp; Game Theory</h2>
-    <div class="info-box">
-      <strong>Bước giá tối thiểu (<code>min_increment</code>):</strong> Chặn đứng kẻ xấu quấy rối tăng giá 1 Lovelace để spam làm nản lòng người tham gia.<br>
-      <strong>Hoàn cọc 2 ADA cho Seller ngay tại lượt Bid đầu:</strong> Giúp Script UTxO từ lượt 1 trở đi chỉ chứa thuần túy NFT và 100% tiền của người đặt giá, sổ sách kế toán trong sáng và không ai có thể chiếm dụng min-ADA của người bán.
-    </div>
+<hr />
 
-    <h2>5. Bốn Lỗ Hổng Bảo Mật EUTxO &amp; Giải Pháp Triệt Tiêu</h2>
-    <ul>
-      <li><strong>Double Satisfaction:</strong> Dùng <code>inputs_at(tx.inputs, own_address)</code> ép buộc đúng 1 UTxO từ script trong mỗi transaction.</li>
-      <li><strong>min-ADA Siphoning khi Close rỗng:</strong> Chuyển toàn bộ trường hợp không có bid sang nhánh <code>Cancel</code> có chữ ký Seller.</li>
-      <li><strong>Bảo toàn NFT khi Update:</strong> Output tiếp nối bắt buộc phải chứa đúng NFT đang đấu giá qua <code>value_geq</code>.</li>
-      <li><strong>Chống Output Spoofing:</strong> Thay thế <code>list.find</code> bằng <code>list.filter</code> kết hợp <code>expect [continuing_output]</code>.</li>
-    </ul>
-  </div>
-  <script>hljs.highlightAll();</script>
-</body>
-</html>
+<h2 id="phan-2">2. So sánh Kiến trúc: Ethereum (Account Model) vs Cardano (EUTxO Model)</h2>
+<p>Hiểu được sự khác biệt kiến trúc giữa hai nền tảng là chìa khóa để thiết kế Smart Contract Cardano bảo mật và tối ưu
+  chi phí:</p>
+
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0"
+  cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>Tiêu chí</th>
+      <th>Mô hình Tài khoản (Ethereum / EVM)</th>
+      <th>Mô hình EUTxO (Cardano / Aiken)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Lưu trữ số dư đấu giá</strong></td>
+      <td>Lưu trong biến trạng thái hợp đồng <code>mapping(address =&gt; uint256) balances</code>.</td>
+      <td>Lưu trực tiếp trong giá trị Value của Script UTxO trên blockchain.</td>
+    </tr>
+    <tr>
+      <td><strong>Cơ chế hoàn tiền</strong></td>
+      <td>Bắt buộc dùng <strong>Pull Pattern</strong> (người bị trả giá cao hơn phải tự gửi giao dịch
+        <code>withdraw()</code> để rút tiền về) nhằm chống tấn công Reentrancy.</td>
+      <td>Áp dụng <strong>Push Pattern (Atomic Refund)</strong>: Tiền được hoàn trả trực tiếp về ví của bidder cũ ngay
+        trong transaction của bidder mới.</td>
+    </tr>
+    <tr>
+      <td><strong>Trải nghiệm người dùng (UX)</strong></td>
+      <td>Tệ: Người tham gia bị giam vốn, phải tốn thêm phí gas và thao tác gửi giao dịch rút tiền.</td>
+      <td>Tối ưu: Người bị outbid nhận lại tiền ngay lập tức mà không cần làm gì, không tốn gas.</td>
+    </tr>
+    <tr>
+      <td><strong>Bảo đảm giao dịch</strong></td>
+      <td>Dễ gặp lỗi Front-running / Sandwich attack do miner có thể đảo thứ tự giao dịch trong mempool.</td>
+      <td>Deterministic (Xác định trước): Chi phí gas, kết quả thực thi và tính toàn vẹn được tính toán cục bộ trước khi
+        gửi lên mạng.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Trên EVM, vì nỗi sợ tấn công Reentrancy (tái nhập), hợp đồng đấu giá không bao giờ dám tự động gửi tiền trả lại cho
+  người bị trả giá thấp hơn. Họ buộc phải dùng mô hình "Pull Pattern": nghĩa là tiền của người dùng bị giam lại trong
+  hợp đồng, người dùng phải tự bỏ tiền túi trả phí gas để gửi một giao dịch <code>withdraw</code> rút tiền về. Trải
+  nghiệm đó cực kỳ phiền toái và làm giảm thanh khoản.</p>
+<p>Trong khi đó, trên Cardano EUTxO, chúng ta có thể thực hiện <strong>Atomic Push Refund</strong>: Khi Bob đặt mức giá
+  cao hơn Alice, chính transaction của Bob sẽ chi tiêu UTxO cũ, nạp tiền mới vào script, và trích trả ngay 100% tiền của
+  Alice về tận ví của cô ấy trong cùng một block duy nhất. Alice không bị giam vốn, không mất một đồng phí gas nào. Đây
+  chính là sức mạnh vượt trội của mô hình EUTxO.</p>
+
+<hr />
+
+<h2 id="phan-3">3. Vòng đời Phiên Đấu Giá &amp; Mô hình EUTxO State Machine</h2>
+<p>Trong Cardano, một phiên đấu giá là một <strong>Máy trạng thái hữu hạn (Finite State Machine)</strong> được biểu diễn
+  thông qua một chuỗi các UTxO nối tiếp nhau tại Script Address:</p>
+<p><em>[📸 Chèn ảnh sơ đồ: EUTxO State Machine — Chuyển đổi trạng thái từ INITIAL_LISTED (startAuction, Update, Cancel)
+    → ACTIVE_BIDDING (MkBid lượt đầu hoàn cọc Seller, các lượt sau Atomic Refund) → CLOSED_HAS_WINNER (Close sau
+    Deadline)]</em></p>
+
+<h4>Bảng Ma Trận Các Trạng Thái Phái Sinh (Derived States)</h4>
+<p>Các trạng thái của phiên đấu giá được tính toán động (Derived State) dựa trên dữ liệu trong Datum
+  (<code>highest_bid</code>) và thời gian thực so với <code>deadline</code>:</p>
+
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0"
+  cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>Trạng thái</th>
+      <th>Điều kiện On-chain &amp; Thời gian</th>
+      <th>Ý nghĩa nghiệp vụ</th>
+      <th>Hành động khả dụng</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong><code>INITIAL_LISTED</code></strong></td>
+      <td><code>highest_bid == None</code> và <code>now &lt; deadline</code></td>
+      <td>Phiên mới tạo, đang chờ lượt trả giá đầu tiên.</td>
+      <td><code>MkBid</code> (Bidder), <code>Update</code> (Seller), <code>Cancel</code> (Seller).</td>
+    </tr>
+    <tr>
+      <td><strong><code>ACTIVE_BIDDING</code></strong></td>
+      <td><code>highest_bid == Some(prev)</code> và <code>now &lt; deadline</code></td>
+      <td>Đã có người đặt giá, đang trong giai đoạn cạnh tranh.</td>
+      <td><code>MkBid</code> (Bidder khác với giá cao hơn).</td>
+    </tr>
+    <tr>
+      <td><strong><code>EXPIRED_NO_BIDS</code></strong></td>
+      <td><code>highest_bid == None</code> và <code>now &gt;= deadline</code></td>
+      <td>Hết hạn nhưng không có bất kỳ ai tham gia đặt giá.</td>
+      <td><code>Cancel</code> (Duy nhất Seller thu hồi NFT và cọc).</td>
+    </tr>
+    <tr>
+      <td><strong><code>EXPIRED_HAS_WINNER</code></strong></td>
+      <td><code>highest_bid == Some(winner)</code> và <code>now &gt;= deadline</code></td>
+      <td>Hết hạn và đã xác định được người trả giá cao nhất.</td>
+      <td><code>Close</code> (Bất kỳ ai kích hoạt kết toán).</td>
+    </tr>
+    <tr>
+      <td><strong><code>FINALIZED</code></strong></td>
+      <td>UTxO script đã được chi tiêu trọn vẹn</td>
+      <td>Phiên đấu giá hoàn tất, tài sản đã phân bổ xong.</td>
+      <td>Không còn UTxO tại Script.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Trong Cardano EUTxO, trạng thái không được lưu trữ tập trung trong biến toàn cục, mà được biểu diễn thông qua chính
+  các UTxO đang nằm tại Script Address. Khi quan sát một UTxO, dApp có thể ngay lập tức suy ra phiên đấu giá đang ở giai
+  đoạn nào dựa trên 2 yếu tố:</p>
+<ol>
+  <li>Trường <code>highest_bid</code> trong Datum là <code>None</code> hay <code>Some(...)</code>?</li>
+  <li>Thời gian hiện tại đã vượt qua <code>deadline</code> hay chưa?</li>
+</ol>
+<p>Bằng cách mô hình hóa tường minh 5 trạng thái này, giao diện người dùng và hợp đồng on-chain luôn luôn đồng nhất
+  logic tuyệt đối.</p>
+
+<hr />
+
+<h2 id="phan-4">4. Thiết kế Cấu trúc Dữ liệu On-Chain (Datum &amp; Redeemer)</h2>
+<p>Đầu tiên, định nghĩa kiểu <code>BidState</code> để lưu thông tin của người đang trả giá cao nhất (địa chỉ đầy đủ hỗ
+  trợ stake key và số tiền đặt bằng Lovelace):</p>
+<pre><code>pub type BidState {
+  BidState {
+    bidder: Address, // Địa chỉ người đặt giá (hỗ trợ stake key)
+    amount: Int,     // Số tiền đặt (Lovelace)
+  }
+}</code></pre>
+
+<p>Tiếp theo, định nghĩa <code>AuctionDatum</code> lưu toàn bộ cấu hình và trạng thái hiện tại của phiên đấu giá trên
+  Script UTxO:</p>
+<pre><code>pub type AuctionDatum {
+  AuctionDatum {
+    seller: Address,
+    deadline: POSIXTime,
+    min_bid: Int,
+    min_increment: Int,
+    nft: MValue,
+    highest_bid: Option&lt;BidState&gt;,
+  }
+}</code></pre>
+
+<p>Cuối cùng, định nghĩa <code>AuctionRedeemer</code> đại diện cho 4 hành động hợp lệ tương tác với hợp đồng đấu giá:
+</p>
+<pre><code>pub type AuctionRedeemer {
+  MkBid { bidder: Address, amount: Int }
+  Update { new_price: Int }
+  Cancel
+  Close
+}</code></pre>
+
+<p>Cấu trúc Datum và Redeemer chính là hợp đồng cam kết giữa người dùng và blockchain. Thay vì lưu trữ danh sách lịch sử
+  của tất cả các lượt bid (sẽ làm phình to kích thước Datum và tiêu tốn phí lưu trữ của mạng), hợp đồng chỉ lưu duy nhất
+  <strong>trạng thái người đang dẫn đầu</strong> (<code>Option&lt;BidState&gt;</code>). Mỗi khi có người mới trả giá cao
+  hơn, người cũ được hoàn tiền ngay lập tức và Datum chỉ ghi đè người mới. Thiết kế này vừa tối ưu chi phí lưu trữ
+  on-chain, vừa đảm bảo tốc độ thẩm định cực nhanh.</p>
+
+<hr />
+
+<h2 id="phan-5">5. Các Quyết định Kinh tế Token &amp; Game Theory</h2>
+
+<h4>Cơ chế Atomic Refund: Hoàn tiền tức thì, không giam vốn</h4>
+<p>Trong lý thuyết trò chơi (Game Theory), một rào cản lớn nhất khiến người dùng ngại tham gia đấu giá là nỗi sợ "bị
+  giam vốn". Giả sử người dùng tham gia đấu giá 5 bức tranh NFT khác nhau cùng một lúc, mỗi bức cọc 1,000 ADA. Nếu tiền
+  bị giam cho đến tận khi phiên đấu giá kết thúc, người dùng sẽ bị mất cơ hội đầu tư ở nơi khác.</p>
+<p>Với cơ chế Atomic Push Refund trên Cardano, ngay giây phút có người trả giá cao hơn, số tiền 1,000 ADA được trả về ví
+  ngay trong block đó. Người dùng có thể lập tức dùng số tiền đó để tiếp tục trả giá ở phiên đấu giá khác. Điều này kích
+  thích thanh khoản toàn sàn tăng vọt.</p>
+
+<h4>Bước giá tối thiểu (Minimum Increment) chống tấn công quấy rối</h4>
+<p>Trường <code>min_increment</code> trong Datum đóng vai trò là vũ khí phòng vệ kinh tế. Nếu không có bước giá tối
+  thiểu, kẻ xấu có thể quấy rối bằng cách tăng giá chỉ thêm 1 Lovelace (0.000001 ADA) để spam và làm nản lòng những
+  người tham gia chân chính. Hợp đồng bắt buộc mỗi lượt bid mới phải cao hơn mức cũ tối thiểu một bước giá xác định (ví
+  dụ: 1 ADA hoặc 5 ADA). Kẻ muốn dẫn đầu bắt buộc phải cam kết một lượng tài chính thực sự.</p>
+
+<h4>Cơ chế hoàn cọc min-ADA ban đầu của Seller tại First Bid</h4>
+<p>Khi người bán đưa NFT lên sàn, theo quy định của Cardano Ledger, một UTxO chứa NFT bắt buộc phải kèm theo khoảng 2
+  ADA cọc min-UTxO. Ở thiết kế cũ, 2 ADA này bị kẹt lại trong script cho đến tận cuối phiên, dẫn đến nguy cơ người tạo
+  giao dịch Close có thể chiếm dụng mất lượng ADA dôi dư này.</p>
+<p>Giải pháp: <strong>Ngay ở lượt đặt giá đầu tiên, Smart contract bắt buộc giao dịch phải hoàn trả toàn bộ khoản cọc
+    min-ADA này về ví của Seller</strong>. Từ lượt bid đầu tiên trở đi, UTxO của sàn chỉ còn chứa đúng NFT và 100% tiền
+  của người đặt giá, giúp sổ sách kế toán trong sáng và minh bạch tuyệt đối.</p>
+
+<hr />
+
+<h2 id="phan-6">6. Phân Tích 4 Lỗ Hổng Bảo Mật EUTxO Trọng Yếu &amp; Giải Pháp Triệt Tiêu</h2>
+<p><em>[📸 Chèn ảnh sơ đồ: 4 lỗ hổng bảo mật EUTxO (Double Satisfaction, min-ADA Siphoning, Rút trộm NFT khi Update,
+    Output Spoofing) và giải pháp triệt tiêu tương ứng]</em></p>
+<p>Bảo mật trên mô hình EUTxO đòi hỏi một tư duy hoàn toàn khác so với EVM:</p>
+<ol>
+  <li><strong>Chống Double Satisfaction</strong>: Không bao giờ cho phép một transaction chi tiêu 2 UTxO từ cùng một
+    script nếu logic giao dịch có kiểm tra hoàn tiền. Phải dùng <code>inputs_at</code> ép buộc đúng 1 UTxO.</li>
+  <li><strong>Chống thất thoát min-ADA</strong>: Nếu phiên đấu giá không có ai bid, tuyệt đối không dùng nhánh Close
+    chung chạ. Phải bắt buộc dùng nhánh Cancel có chữ ký chính chủ người bán để nhận lại 100% tài sản và tiền cọc.</li>
+  <li><strong>Bảo toàn NFT khi Update</strong>: Khi người bán cập nhật giá sàn, output tiếp nối gửi về script bắt buộc
+    phải chứa đủ NFT cũ. Ngăn chặn kịch bản người bán tráo NFT rác vào sàn.</li>
+  <li><strong>Chống Output Spoofing</strong>: Không được dùng <code>list.find</code> để tìm output tiếp nối vì kẻ gian
+    có thể tạo thêm output thứ 2 giả mạo. Phải dùng <code>list.filter</code> kết hợp
+    <code>expect [continuing_output]</code> để bảo đảm tính duy nhất tuyệt đối.</li>
+</ol>
+
+<hr />
+
+<h2 id="phan-7">7. Khung Checklist 5 Bước Thẩm Định Giao Dịch On-Chain An Toàn</h2>
+<ol>
+  <li><strong>Kiểm tra đầu vào (Inputs Validation)</strong>: Xác thực UTxO đang được chi tiêu và đảm bảo không có UTxO
+    script thứ hai bị gộp vào transaction (<code>inputs_at</code>).</li>
+  <li><strong>Kiểm tra thời gian (Validity Range)</strong>: Đảm bảo khoảng thời gian hiệu lực
+    <code>tx.validity_range</code> nằm hoàn toàn trước deadline (<code>is_entirely_before</code>) hoặc sau deadline
+    (<code>is_entirely_after</code>).</li>
+  <li><strong>Kiểm tra chữ ký (Signers Validation)</strong>: Thẩm định chữ ký số của người bán thông qua
+    <code>key_signed</code> đối với các hành động nhạy cảm (<code>Update</code>, <code>Cancel</code>).</li>
+  <li><strong>Kiểm tra dòng tiền hoàn trả (Refunds Validation)</strong>: Xác thực các output trả tiền về cho Seller (ở
+    lượt đầu) hoặc hoàn tiền tức thời cho bidder cũ (khi outbid).</li>
+  <li><strong>Kiểm tra UTxO tiếp nối (Continuing Output Validation)</strong>: Xác thực tính duy nhất của output script
+    mới, tính toàn vẹn của Datum và bảo toàn tài sản NFT.</li>
+</ol>
+
+<hr />
+
+<h2 id="phan-8">8. Thuật ngữ bài học (Glossary) &amp; Tổng kết</h2>
+
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0"
+  cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>Thuật ngữ</th>
+      <th>Ý nghĩa kỹ thuật trong Cardano EUTxO</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Atomic Push Refund</strong></td>
+      <td>Cơ chế hoàn trả tiền trực tiếp và tức thì cho người dùng ngay trong giao dịch của người khác mà không cần rút
+        tiền thủ công.</td>
+    </tr>
+    <tr>
+      <td><strong>Minimum Increment</strong></td>
+      <td>Bước giá tối thiểu bắt buộc giữa các lượt đặt giá nhằm ngăn chặn tấn công spam quấy rối.</td>
+    </tr>
+    <tr>
+      <td><strong>Double Satisfaction</strong></td>
+      <td>Lỗ hổng bảo mật khi kẻ tấn công gộp nhiều UTxO vào cùng một transaction để gian lận điều kiện thanh toán.</td>
+    </tr>
+    <tr>
+      <td><strong>Continuing Output</strong></td>
+      <td>UTxO đầu ra mới được gửi ngược lại về chính Script Address để lưu giữ trạng thái tiếp theo của Smart Contract.
+      </td>
+    </tr>
+    <tr>
+      <td><strong>Validity Range</strong></td>
+      <td>Khoảng thời gian hiệu lực được khai báo trên giao dịch, dùng để thẩm định mốc thời gian một cách tất định.
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+<hr />
+
+<p><strong>Trong bài học tiếp theo</strong>, chúng ta sẽ đi sâu mổ xẻ từng dòng code của Smart Contract Aiken trong
+  <code>validators/auction.ak</code> và phân tích ma trận 19 Unit Tests on-chain. Hẹn gặp lại các bạn!</p>

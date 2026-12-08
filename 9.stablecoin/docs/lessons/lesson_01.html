@@ -1,0 +1,247 @@
+<blockquote style="margin: 16px 0 24px 0;">
+  <h4>📋 Mục lục bài học</h4>
+  <ol>
+    <li><a href="#sec-1">Stablecoin thế chấp vượt mức (CDP)</a><ul><li><a href="#sec-1-1">Tại sao hệ sinh thái cần Stablecoin?</a></li><li><a href="#sec-1-2">Mô hình Vị thế Nợ Thế chấp (CDP) &amp; Các Thành phần Vận hành</a></li><li><a href="#sec-1-3">Vòng đời Vị thế</a></li><li><a href="#sec-1-4">Cơ chế Thanh lý &amp; Bảo vệ Hệ thống</a></li></ul></li>
+    <li><a href="#sec-2">Năm Quyết định Thiết kế Cốt lõi</a><ul><li><a href="#sec-2-1">Sử dụng State Thread Token để Nhận diện Vị thế &amp; Oracle</a></li><li><a href="#sec-2-2">Kiến trúc 2 Multi-Purpose Validators (<code>oracle.ak</code> &amp; <code>stablecoin.ak</code>)</a></li><li><a href="#sec-2-3">Giữ Quyền Stake Cho Người Dùng (Franken Address)</a></li><li><a href="#sec-2-4">Cơ chế Đọc &amp; Cập nhật Oracle Linh hoạt (On-chain CIP-31 &amp; Off-chain Polling)</a></li><li><a href="#sec-2-5">Nhận diện Chủ Vị thế bằng Stake Key Hash (Hỗ trợ Ví Đa Địa chỉ)</a></li></ul></li>
+  </ol>
+</blockquote>
+
+<hr />
+
+<h2 id="sec-1">1. Stablecoin thế chấp vượt mức (CDP)</h2>
+
+<h4 id="sec-1-1">Tại sao hệ sinh thái cần Stablecoin?</h4>
+<p>Trong thị trường tiền mã hóa, biến động giá của đồng tiền cơ sở như ADA là rào cản lớn đối với các hoạt động tài chính thường nhật như thanh toán hàng hóa, trả lương, cho vay hay lưu trữ giá trị ngắn hạn. Để giải quyết bài toán này, các hệ thống tài chính phi tập trung (DeFi) cần một đồng tiền ổn định (<strong>Stablecoin</strong>).</p>
+<p>Các mô hình stablecoin trên thị trường hiện nay gồm:</p>
+<ol>
+  <li><strong>Fiat-backed (Bảo chứng bằng tiền pháp định - ví dụ USDT, USDC):</strong> Được bảo chứng 1:1 bằng tiền pháp định (USD, EUR...) gửi trong các tài khoản ngân hàng truyền thống. Mô hình này có thanh khoản cao nhưng mang tính tập trung, phụ thuộc hoàn toàn vào uy tín của tổ chức phát hành và tiềm ẩn nguy cơ kiểm duyệt hoặc đóng băng tài khoản.</li>
+  <li><strong>Commodity-backed (Bảo chứng bằng hàng hóa - ví dụ PAXG, XAUT):</strong> Được neo giá trị và bảo chứng bằng các tài sản vật chất thực tế như vàng, bạc, dầu mỏ hoặc kim loại quý (Real World Assets - RWA). Mô hình này giúp phòng hộ rủi ro lạm phát tiền giấy nhưng đòi hỏi chi phí lưu kho, bảo hiểm và hệ thống kiểm toán tài sản vật lý định kỳ.</li>
+  <li><strong>Crypto-collateralized (Thế chấp bằng tiền mã hóa - ví dụ DAI của MakerDAO, Djed trên Cardano):</strong> Phát hành hoàn toàn phi tập trung thông qua các hợp đồng thông minh minh bạch trên blockchain. Giá trị của stablecoin được bảo đảm bằng chính tài sản mã hóa (như ADA, ETH) có giá trị thị trường lớn hơn lượng nợ phát hành (cơ chế thế chấp vượt mức - Over-collateralization).</li>
+  <li><strong>Algorithmic (Thuật toán không thế chấp - ví dụ UST của Terra):</strong> Dựa vào cơ chế chênh lệch giá (arbitrage) và mint/burn tự động giữa stablecoin với một token biến động thứ hai để duy trì chốt giá. Mô hình này tối ưu hiệu quả vốn nhưng có rủi ro hệ thống cực lớn, dễ rơi vào "vòng xoáy tử thần" (Death Spiral) khi thanh khoản suy kiệt.</li>
+</ol>
+
+<blockquote style="margin: 16px 0 24px 0;">
+  <h4>VNDC thuộc loại nào?</h4>
+  <p>Trong module này, đồng <strong>VNDC</strong> của chúng ta thuộc mô hình <strong>Crypto-collateralized (Thế chấp bằng tiền mã hóa)</strong> theo cơ chế <strong>Vị thế Nợ Thế chấp (Collateralized Debt Position - CDP)</strong>: tài sản bảo chứng là đồng tiền cơ sở <strong>ADA</strong> bị khóa trên Smart Contract của Cardano; neo giá trị 1 VNDC = 1 VND, bảo vệ giá trị bằng tỉ lệ thế chấp vượt mức tối thiểu MCR = 150%; mọi thao tác thế chấp, đúc token, hoàn nợ và thanh lý đều do logic on-chain thực thi tự động, không phụ thuộc vào bất kỳ tổ chức hay ngân hàng trung gian nào.</p>
+</blockquote>
+
+<p><em>[📸 Chèn ảnh sơ đồ: Luồng tương tác tổng quan giữa Người dùng (Borrower), Hợp đồng Stablecoin và Oracle tỷ giá ADA/VND]</em></p>
+
+<h4 id="sec-1-2">Mô hình Vị thế Nợ Thế chấp (CDP) &amp; Các Thành phần Vận hành</h4>
+<p>Mô hình CDP cho phép người nắm giữ tài sản cơ sở (ADA) không cần phải bán tài sản của mình khi cần tiền thanh toán. Thay vào đó, họ khóa ADA vào một hợp đồng thông minh để đúc ra một lượng VNDC tương ứng với một tỉ lệ an toàn định trước, giống như việc thế chấp tài sản để vay tiền trong ngân hàng.</p>
+
+<h5>Tỉ lệ Thế chấp Tối thiểu (Minimum Collateral Ratio - MCR)</h5>
+<p>Do giá trị của ADA biến động liên tục theo thị trường, hệ thống bắt buộc giá trị của tài sản thế chấp (ADA) phải luôn lớn hơn giá trị của khoản nợ phát hành (VNDC). Trong dự án VNDC, chúng ta quy định <strong>MCR = 150%</strong> (tức giá trị ADA thế chấp phải đạt ít nhất 1.5 lần giá trị VNDC phát hành):</p>
+<p style="text-align: center; margin: 16px 0; font-size: 1.05em;"><strong>Collateral Ratio (CR)</strong> = <span style="display: inline-block; vertical-align: middle; text-align: center; margin: 0 6px;"><span style="display: block; border-bottom: 1px solid currentColor; padding: 2px 8px;">Giá trị ADA thế chấp (tính theo VND)</span><span style="display: block; padding: 2px 8px;">Lượng VNDC đã phát hành</span></span> &times; 100% &ge; 150%</p>
+
+<h5>Các Chủ Thể Tham Gia Hệ Thống</h5>
+<p>Mô hình CDP được duy trì bởi 3 nhóm chủ thể độc lập:</p>
+<ol>
+  <li><strong>Người vay / Chủ vị thế (Borrower / Position Owner):</strong> Là người dùng sở hữu ADA, muốn mở vị thế thế chấp để đúc VNDC phục vụ chi tiêu hoặc tái đầu tư mà không phải bán tài sản ADA của mình. Khi cần nhận lại ADA thế chấp, họ chỉ cần hoàn trả đủ lượng VNDC đã nợ.</li>
+  <li><strong>Người thanh lý (Liquidator):</strong> Là bất kỳ thành viên nào trong cộng đồng (thường là các bot thanh lý tự động hoạt động 24/7). Họ liên tục quét sổ cái Cardano để phát hiện những vị thế rơi vào trạng thái nguy hiểm (CR &lt; 150%) do giá ADA sụt giảm, từ đó dùng chính VNDC của mình để hoàn nợ thay cho chủ vị thế cũ và nhận về lượng ADA bồi hoàn nợ gốc kèm phần thưởng thanh lý (tối đa 2% tổng lượng ADA thế chấp).</li>
+  <li><strong>Nguồn cấp giá (Oracle):</strong> Là thành phần cung cấp dữ liệu tỷ giá thị trường (ADA/VND) vào sổ cái Cardano, đóng vai trò là "nguồn sự thật duy nhất" (Single Source of Truth). Nhờ Oracle, các hợp đồng thông minh mới có căn cứ khách quan để định giá tài sản thế chấp theo thời gian thực, thẩm định tỷ lệ nợ khi mở vị thế (<code>MINT</code>) và kích hoạt cơ chế bảo vệ thanh lý (<code>LIQUIDATE</code>) khi giá ADA sụt giảm.</li>
+</ol>
+
+<h5>Nguồn Cấp Giá &amp; Quản trị Oracle Mô Phỏng (Mock Oracle)</h5>
+<p>Smart contract trên Cardano không thể tự gửi request ra Internet để lấy giá ngoài đời thực. Mọi dữ liệu giá bắt buộc phải được đưa vào sổ cái thông qua một <strong>Oracle UTxO</strong>.</p>
+<blockquote style="margin: 16px 0 24px 0;">
+  <h4>Mock Oracle trong Khóa học</h4>
+  <p>Nhằm phục vụ mục đích học tập, thực hành và kiểm thử các kịch bản thị trường (giá tăng, giảm đột ngột hoặc rớt xuống ngưỡng thanh lý), dApp VNDC không tích hợp mạng Oracle phi tập trung bên ngoài mà triển khai một <strong>Oracle mô phỏng (Mock Oracle)</strong> on-chain. Oracle này được Admin/Operator vận hành và điều khiển thủ công trực tiếp từ giao diện trang quản trị của dApp.</p>
+</blockquote>
+<p>Mock Oracle được quản lý qua một hợp đồng riêng biệt với 3 hành động cốt lõi:</p>
+
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>Hành động Oracle</th>
+      <th>Chủ thể thực hiện</th>
+      <th>Mục đích &amp; Cơ chế eUTxO</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong><code>Init</code></strong> (Khởi tạo)</td>
+      <td><strong>Oracle Operator</strong></td>
+      <td>Khởi tạo Oracle UTxO và khóa vào Oracle Script với tỷ giá khởi điểm <code>rate</code> (VND/ADA), đồng thời mint ra đúng một <strong>Oracle NFT</strong> gắn vào UTxO đó để định danh.</td>
+    </tr>
+    <tr>
+      <td><strong><code>Update</code></strong> (Cập nhật tỷ giá)</td>
+      <td><strong>Oracle Operator</strong></td>
+      <td>Cập nhật tỷ giá mới <code>rate</code> trên Datum của Oracle UTxO để phản ánh biến động thị trường.</td>
+    </tr>
+    <tr>
+      <td><strong><code>Delete</code></strong> (Đóng / Hủy Oracle)</td>
+      <td><strong>Oracle Operator</strong></td>
+      <td>Đóng Oracle, đốt vĩnh viễn Oracle NFT, hệ thống Stablecoin chỉ còn chức năng BURN hoạt động để borrower thoát vị thế.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h4 id="sec-1-3">Vòng đời Vị thế</h4>
+
+<h5>Ba Hành động Cốt lõi của dApp (MINT, BURN, LIQUIDATE)</h5>
+<p>Trong toàn bộ vòng đời của một vị thế CDP, người dùng và các bên tham gia chỉ tương tác thông qua <strong>3 hành động cốt lõi</strong>:</p>
+
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>Hành động</th>
+      <th>Chủ thể thực hiện</th>
+      <th>Nguồn giá / Dữ liệu</th>
+      <th>Khi nào được kích hoạt?</th>
+      <th>Biến động tài sản &amp; Token</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>MỞ VỊ THẾ / ĐÚC (<code>MINT</code>)</strong></td>
+      <td><strong>Borrower</strong> (Người vay)</td>
+      <td>Tham chiếu <strong>Oracle UTxO</strong> (CIP-31 Reference Input)</td>
+      <td>Bất kỳ lúc nào người dùng muốn đúc VNDC, miễn là lượng ADA khóa vào đảm bảo CR &ge; 150%.</td>
+      <td>Khóa ADA vào Stablecoin Script; Đúc (<code>mint</code>) VNDC mới chuyển vào ví Borrower; Đúc 1 <code>PositionToken</code> làm State Thread Token định danh vị thế.</td>
+    </tr>
+    <tr>
+      <td><strong>TRẢ NỢ / GIẢI CHẤP (<code>BURN</code>)</strong></td>
+      <td><strong>Chỉ Chủ vị thế</strong> (Borrower)</td>
+      <td><strong>Không cần Oracle</strong> (Tất toán 100% nợ)</td>
+      <td>Bất kỳ lúc nào nếu vị thế chưa bị thanh lý và chủ vị thế nạp đủ 100% lượng VNDC đã vay.</td>
+      <td>Đốt (<code>burn</code>) toàn bộ lượng nợ VNDC; Đốt <code>PositionToken</code> kết thúc vị thế; Giải phóng toàn bộ ADA thế chấp trả về ví Borrower (-0.5% phí dev).</td>
+    </tr>
+    <tr>
+      <td><strong>THANH LÝ CƯỠNG CHẾ (<code>LIQUIDATE</code>)</strong></td>
+      <td><strong>Liquidator</strong> (Bất kỳ ai / Bot)</td>
+      <td>Tham chiếu <strong>Oracle UTxO</strong> (CIP-31 Reference Input)</td>
+      <td>Khi giá ADA sụt giảm khiến tỉ lệ thế chấp vi phạm ngưỡng an toàn: CR &lt; 150%.</td>
+      <td>Liquidator nạp VNDC vào đốt thay cho Borrower; Đốt <code>PositionToken</code>; Liquidator nhận lại ADA nợ gốc + tối đa 2% thưởng thanh lý; Trả phí dev 0.5%; Borrower nhận lại toàn bộ số dư ADA còn lại.</td>
+    </tr>
+  </tbody>
+</table>
+
+<blockquote style="margin: 16px 0 24px 0;">
+  <p><strong>Lưu ý về Oracle:</strong> Hành động <code>MINT</code> và <code>LIQUIDATE</code> bắt buộc phải đọc Oracle UTxO qua CIP-31 để xác thực tỷ giá ADA/VND on-chain. Ngược lại, hành động <code>BURN</code> <strong>hoàn toàn không cần đọc Oracle</strong> vì khi người vay đã hoàn trả và đốt đủ 100% lượng VNDC đã nợ, giao thức đã sạch nợ và không còn chịu bất kỳ rủi ro tín dụng nào từ vị thế đó.</p>
+</blockquote>
+
+<h5>Vòng đời Vị thế</h5>
+<p>Vòng đời của một vị thế CDP từ khi khởi tạo cho đến lúc tất toán hoặc bị thanh lý được mô hình hóa thông qua máy trạng thái (State Machine) dưới đây, phản ánh sự dịch chuyển giữa các mức độ an toàn theo biến động giá thị trường:</p>
+<p><em>[📸 Chèn ảnh: l1-position-life-cycle.png — Sơ đồ Vòng đời Vị thế CDP]</em></p>
+<p>Bảng phân tích trạng thái vị thế quy ước được tính toán theo thời gian thực:</p>
+
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>Trạng thái hiển thị trên App</th>
+      <th>Điều kiện nhận diện (Frontend / Offchain)</th>
+      <th>Ý nghĩa nghiệp vụ</th>
+      <th>Hành động cho phép</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>🟢 <strong>An toàn</strong></td>
+      <td>CR &ge; 200%</td>
+      <td>Vị thế có đệm an toàn cao (chịu được cú sốc giảm giá tới 25%)</td>
+      <td><code>BURN</code> (Chỉ chủ vị thế)</td>
+    </tr>
+    <tr>
+      <td>🟡 <strong>Rủi ro</strong></td>
+      <td>150% &le; CR &lt; 200%</td>
+      <td>Vị thế tiệm cận ngưỡng MCR, đối mặt nguy cơ bị thanh lý nếu ADA giảm nhẹ</td>
+      <td><code>BURN</code> (Chủ vị thế nên hoàn nợ sớm)</td>
+    </tr>
+    <tr>
+      <td>🔴 <strong>Có thể thanh lý</strong></td>
+      <td>CR &lt; 150%</td>
+      <td>Vị thế vi phạm MCR (150%), đe dọa an toàn thanh khoản của toàn hệ thống</td>
+      <td><code>LIQUIDATE</code> (Bất kỳ ai trong cộng đồng)</td>
+    </tr>
+    <tr>
+      <td><code>CLOSE</code> - Loại bỏ khỏi danh sách vị thế</td>
+      <td>UTxO thế chấp đã bị tiêu thụ</td>
+      <td>Vị thế đã hoàn tất tất toán hoặc thanh lý xong trên sổ cái</td>
+      <td>Không còn thao tác</td>
+    </tr>
+  </tbody>
+</table>
+
+<blockquote style="margin: 16px 0 24px 0;">
+  <p>Dữ liệu on-chain không lưu riêng trường enum trạng thái. Các trạng thái trên sơ đồ đều do Frontend và Off-chain tính toán liên tục theo tỷ giá Oracle thời gian thực.</p>
+</blockquote>
+
+<h4 id="sec-1-4">Cơ chế Thanh lý &amp; Bảo vệ Hệ thống</h4>
+<p>Khi giá ADA trên thị trường giảm khiến vị thế thế chấp xuống dưới ngưỡng an toàn 150%, nếu không có biện pháp can thiệp, vị thế có thể rơi vào tình trạng <strong>nợ xấu</strong> (Under-collateralized — khi giá trị ADA tiếp tục giảm và giá trị thế chấp về nhỏ hơn giá trị nợ VNDC), gây mất chốt giá (de-peg) và đe dọa sự sống còn của toàn bộ giao thức.</p>
+
+<h5>Kích hoạt Thanh lý</h5>
+<p>Bất kỳ khi nào một vị thế thỏa mãn điều kiện dưới đây, dApp sẽ tự động mở quyền cho <strong>bất kỳ người dùng nào trong cộng đồng</strong> (được gọi là <strong>Người thanh lý - Liquidator</strong>) đứng ra can thiệp và thanh lý vị thế đó:</p>
+<p style="text-align: center; margin: 16px 0; font-size: 1.05em;"><strong>Collateral Ratio (CR) &lt; 150%</strong></p>
+
+<h5>Cơ chế Thực hiện</h5>
+<p>Người thanh lý dùng chính lượng VNDC của mình để hoàn trả toàn bộ khoản nợ thay cho chủ vị thế cũ. Lượng VNDC này lập tức bị đốt bỏ khỏi lưu thông (<code>burn</code>), giúp triệt tiêu khoản nợ xấu và bảo vệ hệ thống khỏi nguy cơ mất khả năng thanh toán. Đổi lại, Liquidator được nhận lại 2 khoản từ tài sản thế chấp ADA của vị thế:</p>
+<ol>
+  <li><strong>Bồi hoàn nợ gốc:</strong> Quy đổi tương đương với giá trị VNDC mà Liquidator bỏ ra theo tỷ giá Oracle thời điểm đó.</li>
+  <li><strong>Thưởng thanh lý:</strong> Định mức tối đa 2% giá trị tổng lượng ADA thế chấp nhằm bù đắp rủi ro và chi phí giao dịch.</li>
+</ol>
+
+<h5>Phân phối Tài sản Thế chấp khi Thanh lý</h5>
+<p>Hệ thống VNDC áp dụng cơ chế thanh lý công bằng và bảo vệ người vay (Borrower Protection), phân bổ tài sản thế chấp lần lượt theo 4 tầng ưu tiên (mô hình thác nước). Bên cạnh đó, với mạng lưới Cardano, hệ thống phải tuân thủ nghiêm ngặt quy định về <strong>Min ADA UTxO</strong> (mỗi UTxO độc lập phải chứa ít nhất ~1 ADA). Các khoản phân phối nhỏ hơn 1 ADA sẽ được tự động làm tròn hoặc dồn theo thứ tự ưu tiên.</p>
+<p><strong>Ví dụ Minh họa: Phân phối Thanh lý Thông thường (CR &approx; 143%):</strong> Giả sử một vị thế đang khóa thế chấp <strong>1,000 ADA</strong> để vay một lượng VNDC. Khi giá ADA giảm nhẹ, giá trị quy đổi của khoản nợ VNDC (theo Oracle) chạm mức tương đương <strong>700 ADA</strong>, khiến tỉ lệ thế chấp tụt xuống:</p>
+<p style="text-align: center; margin: 16px 0; font-size: 1.05em;"><strong>CR</strong> = <span style="display: inline-block; vertical-align: middle; text-align: center; margin: 0 6px;"><span style="display: block; border-bottom: 1px solid currentColor; padding: 2px 8px;">1,000 ADA</span><span style="display: block; padding: 2px 8px;">700 ADA</span></span> &approx; 142.8% &lt; 150% &nbsp; <em>(Chạm ngưỡng thanh lý)</em></p>
+<p>Một liquidator phát hiện và thực hiện thanh lý. Toàn bộ 1,000 ADA thế chấp được hợp đồng phân bổ lần lượt theo 4 tầng ưu tiên (mô hình thác đổ) như sau:</p>
+<p><em>[📸 Chèn ảnh: l1-liquidation-example.png — Phân phối Tài sản Thế chấp khi Thanh lý]</em></p>
+<ol>
+  <li><strong>Bồi hoàn nợ gốc (700 ADA):</strong> Liquidator nạp VNDC để tiêu hủy toàn bộ nợ và được nhận lại 700 ADA tương ứng với giá trị nợ theo Oracle, thu hồi trọn vẹn số vốn đã bỏ ra. Số dư sau nợ còn lại là: 1,000 - 700 = 300 ADA.</li>
+  <li><strong>Phí Giao thức (5 ADA):</strong> Từ số dư 300 ADA, khấu trừ 0.5% giá trị tổng thế chấp (1,000 &times; 0.5% = 5 ADA) chuyển về quỹ phát triển của giao thức. Số dư còn lại tiếp tục chảy xuống tầng tiếp theo: 300 - 5 = 295 ADA.</li>
+  <li><strong>Thưởng Thanh lý (20 ADA):</strong> Liquidator được hưởng khoản thưởng thanh lý định mức 2% tổng thế chấp (1,000 &times; 2% = 20 ADA) để bù đắp rủi ro và chi phí giao dịch, nâng tổng số ADA Liquidator nhận về lên <strong>720 ADA</strong> (700 + 20). Số dư còn lại sau khi trừ thưởng: 295 - 20 = 275 ADA.</li>
+  <li><strong>Hoàn trả cho Chủ vị thế (275 ADA):</strong> Toàn bộ số dư còn lại sau khi khấu trừ 3 khoản trên (275 ADA) chuyển trả về ví của chủ vị thế (<code>borrower</code>).</li>
+</ol>
+
+<blockquote style="margin: 16px 0 24px 0;">
+  <h4>Quy tắc Phân phối Thực tế &amp; Các Trường hợp Biên (Edge Cases)</h4>
+  <p>Ví dụ trên mô tả cách phân bổ chuẩn trong phần lớn các trường hợp thông thường khi giá ADA biến động nhẹ. Trên thực tế vận hành mạng lưới Cardano, cơ chế thanh lý còn phải xử lý các kịch bản biên phức tạp hơn:</p>
+  <ul>
+    <li><strong>Thị trường sập sâu (Flash Crash):</strong> Khi giá ADA giảm sốc khiến tỉ lệ thế chấp rơi về sát hoặc dưới mốc nợ xấu (CR &le; 100%), số dư thế chấp dôi ra không đủ định mức thưởng 2% hay 0.5% phí Dev. Khi đó, các khoản có mức ưu tiên cao hơn sẽ được xử lý trước, các khoản có mức ưu tiên thấp hơn nếu không còn hạn mức thì sẽ không được chi trả.</li>
+    <li><strong>Ràng buộc Min ADA UTxO:</strong> Sổ cái Cardano quy định mọi UTxO độc lập phải chứa ít nhất lượng ADA tối thiểu, cỡ khoảng 1 ADA. Nếu khoản tiền hoàn trả cho chủ vị thế hoặc phí dev sau khi tính toán &lt; 1 ADA, hợp đồng sẽ áp dụng quy tắc xử lý riêng cho từng trường hợp, để đảm bảo các đầu ra giao dịch hợp lệ.</li>
+  </ul>
+  <p>Toàn bộ các công thức toán học xử lý các trường hợp biên này sẽ được chúng ta phân tích chi tiết và trực tiếp xây dựng trong <strong>Bài 2</strong> khi triển khai logic validator on-chain.</p>
+</blockquote>
+
+<hr />
+
+<h2 id="sec-2">2. Năm Quyết định Thiết kế Cốt lõi</h2>
+<p>Kiến trúc của VNDC Stablecoin xoay quanh 5 quyết định thiết kế cốt lõi sau:</p>
+
+<h4 id="sec-2-1">Sử dụng State Thread Token để Nhận diện Vị thế &amp; Oracle</h4>
+<p>Trong mô hình eUTxO, bất kỳ ai cũng có thể gửi tài sản vào một Script Address. Để hợp đồng và dApp phân biệt chính xác UTxO nào là hợp lệ và đại diện cho dữ liệu thực tế của hệ thống, chúng ta sử dụng cơ chế <strong>State Thread Token</strong>:</p>
+<ul>
+  <li><strong>Oracle Token (One-shot NFT):</strong> Một NFT duy nhất được mint lúc khởi tạo (<code>Init</code>), đính kèm vĩnh viễn vào Oracle UTxO trên địa chỉ Oracle. Nhờ đó, các hợp đồng khác chỉ cần kiểm tra sự hiện diện của NFT này để tin cậy tỷ giá trong Datum mà không sợ bị tấn công giả mạo Oracle.</li>
+  <li><strong>Position token (Fungible Token):</strong> Mỗi khi một vị thế CDP được tạo ra (<code>MINT</code>), hợp đồng yêu cầu đúc đúng <code>1</code> đơn vị <code>PositionToken</code> gắn vào UTxO thế chấp để nhận diện. Khi đóng vị thế (<code>BURN</code> hoặc <code>LIQUIDATE</code>), token này bắt buộc phải bị tiêu hủy (<code>-1</code>). Token này đóng vai trò như một "thẻ nhận diện" giúp off-chain và indexer truy vấn nhanh toàn bộ danh sách vị thế đang mở trên sổ cái.</li>
+</ul>
+
+<h4 id="sec-2-2">Kiến trúc 2 Multi-Purpose Validators (<code>oracle.ak</code> &amp; <code>stablecoin.ak</code>)</h4>
+<p>Thay vì tạo ra nhiều validator đơn lẻ gây phân mảnh logic và tốn kém transaction fee, hệ thống quy hoạch thành 2 validator đa mục đích (Multi-Purpose):</p>
+<ul>
+  <li><code>oracle.ak</code>: Quản lý Mock Oracle, trong đó <code>mint</code> handler kiểm soát việc phát hành duy nhất 1 Oracle NFT lúc khởi tạo (<code>Init</code>) và đốt bỏ khi đóng Oracle (<code>Delete</code>); <code>spend</code> handler kiểm soát việc cập nhật tỷ giá <code>rate</code> mới vào Datum (<code>Update</code>) và đảm bảo Oracle NFT luôn được chuyển tiếp an toàn.</li>
+  <li><code>stablecoin.ak</code>: Quản lý tài sản thế chấp và kiểm soát đúc/đốt VNDC, trong đó <code>mint</code> handler kiểm soát việc phát hành/tiêu hủy token VNDC cùng <code>PositionToken</code> định danh; <code>spend</code> handler bảo vệ kho lưu trữ ADA thế chấp.</li>
+</ul>
+
+<h4 id="sec-2-3">Giữ Quyền Stake Cho Người Dùng (Franken Address)</h4>
+<ul>
+  <li><strong>Điểm độc đáo của Cardano eUTxO:</strong> Khác với các mạng EVM khi nạp tài sản vào hợp đồng thông minh thì người dùng mất quyền staking (trừ khi dùng các giải pháp LST phức tạp), Cardano hỗ trợ cấu trúc địa chỉ với 2 thành phần payment và stake độc lập và có thể lắp ghép linh hoạt payment part của chủ thể này với stake part của chủ thể khác để tạo thành địa chỉ lai (<strong>Franken Address</strong>).</li>
+  <li><strong>Cơ chế triển khai:</strong> Địa chỉ khóa ADA thế chấp kết hợp giữa <strong>Script Payment Credential</strong> của hợp đồng với <strong>User Stake Credential</strong> của người vay. Hợp đồng vẫn kiểm soát quyền giải chấp UTxO (<code>spend</code>), nhưng quyền ủy thác stake ADA và nhận phần thưởng staking định kỳ vẫn trọn vẹn nằm trong tay chủ vị thế.</li>
+</ul>
+
+<h4 id="sec-2-4">Cơ chế Đọc &amp; Cập nhật Oracle Linh hoạt (On-chain CIP-31 &amp; Off-chain Polling)</h4>
+<ul>
+  <li><strong>On-chain (CIP-31 Reference Inputs):</strong> Chuẩn <a href="https://cips.cardano.org/cip/CIP-0031" target="_blank" rel="noopener">CIP-31 Reference Inputs</a> cho phép các giao dịch <code>MINT</code> và <code>LIQUIDATE</code> đọc trực tiếp Datum từ Oracle UTxO dưới dạng dữ liệu tham chiếu thuần túy. Hợp đồng đọc được tỷ giá mới nhất mà hoàn toàn <strong>không tiêu thụ hay làm thay đổi UTxO của Oracle</strong>, triệt tiêu tình trạng tranh chấp giao dịch (concurrency bottleneck) và cho phép hàng trăm giao dịch cùng đọc giá trong một block mà không xảy ra xung đột.</li>
+  <li><strong>Off-chain &amp; Frontend (Smart Polling &amp; Visibility API):</strong> Giao diện ứng dụng tự động kích hoạt chu kỳ polling 30 giây để cập nhật tỷ giá Oracle mới nhất và tự động tính toán lại tỷ lệ CR cũng như trạng thái của toàn bộ vị thế mà không bắt người dùng bấm F5 thủ công; cung cấp nút <strong>Refresh</strong> thủ công để lấy giá mới tức thì khi cần; đồng thời sử dụng Page Visibility API và cờ <code>isBusyRef</code> để tạm dừng timer khi người dùng chuyển tab hoặc đang mở popup ví ký giao dịch.</li>
+</ul>
+
+<h4 id="sec-2-5">Nhận diện Chủ Vị thế bằng Stake Key Hash (Hỗ trợ Ví Đa Địa chỉ)</h4>
+<ul>
+  <li>Kế thừa từ Module 7, dApp VNDC hỗ trợ hoàn hảo cho các ví hoạt động ở chế độ đa địa chỉ (Multi-Address Mode).</li>
+  <li>Chuẩn kết nối CIP-30 chỉ đại diện cho <strong>account đang active</strong>. Khi connect, dApp trích xuất Stake Key Hash từ vị thế để so khớp với danh sách stake của tài khoản ví.</li>
+  <li><strong>Lưu ý:</strong> Đây là cơ chế nhận diện ở UI; ở on-chain, hành động <code>Burn</code> vẫn yêu cầu chữ ký của payment key gốc lưu trong datum. Giả định user dùng base address chuẩn (có stake credential).</li>
+</ul>
+
+<hr />
+
+<p><strong>Trong bài học tiếp theo</strong>, chúng ta sẽ bắt tay vào xây dựng logic on-chain bằng Aiken (<code>oracle.ak</code> và <code>stablecoin.ak</code>), khám phá cách triển khai hợp đồng thế nào để vẫn giữ trọn vẹn quyền stake cho người dùng. Hẹn gặp lại các bạn!</p>

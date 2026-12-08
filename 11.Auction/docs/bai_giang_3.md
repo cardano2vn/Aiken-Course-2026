@@ -1,78 +1,65 @@
-# Module 11: English Auction dApp — Sàn Đấu Giá NFT Kiểu Anh Trên Cardano
+<h1>Bài 11.3: Phân Tích Chuyên Sâu Tầng Off-Chain MeshJS (<code>offchain.ts</code>), Cơ Chế Dựng Giao Dịch &amp; Tích Hợp Frontend Next.js 16</h1>
 
-# Bài 11.3: Phân Tích Chuyên Sâu Tầng Off-Chain MeshJS (`offchain.ts`), Cơ Chế Dựng Giao Dịch & Tích Hợp Frontend Next.js 16
+<blockquote style="margin: 16px 0 24px 0;">
+<h4>Mục tiêu bài học</h4>
+<p>Hiểu rõ vai trò tầng Off-Chain trên Cardano EUTxO, làm chủ kỹ thuật chuẩn hóa Double-CBOR (khắc phục lỗi 3116), chuẩn hóa Plutus JSON CIP-57 với <code>safePlutusJson</code> (khắc phục lỗi <code>BigInt(undefined)</code>), quản trị Manual Execution Budget (tránh lỗi 3136), phân tích 5 hàm giao dịch trong <code>AuctionContract</code>, kiểm thử off-chain với <code>test_auction.ts</code> và tích hợp giao diện Next.js 16 trên Preprod Testnet.</p>
+</blockquote>
 
-> ### 📌 Mục lục bài giảng
-> 1. [Bức tranh Tầng Off-Chain trong Kiến trúc Web3 Cardano](#1-bức-tranh-tầng-off-chain-trong-kiến-trúc-web3-cardano)
-> 2. [Cấu trúc Thư mục & Phân tích Chi tiết Các Tệp Mã Nguồn Off-Chain](#2-cấu-trúc-thư-mục--phân-tích-chi-tiết-các-tệp-mã-nguồn-off-chain)
-> 3. [Kỹ Thuật Chuẩn Hóa Double-CBOR & Triệt Tiêu Lỗi Code 3116 (MalformedScripts)](#3-kỹ-thuật-chuẩn-hóa-double-cbor--triệt-tiêu-lỗi-code-3116-malformedscripts)
-> 4. [Chuẩn Hóa Plutus JSON (CIP-57) & Giải Pháp Lỗi `BigInt(undefined)`](#4-chuẩn-hóa-plutus-json-cip-57--giải-pháp-lỗi-bigintundefined)
-> 5. [Quản Trị Execution Budget: Vô Hiệu Hóa Evaluator Tự Động & Lỗi Code 3136](#5-quản-trị-execution-budget-vô-hiệu-hóa-evaluator-tự-động--lỗi-code-3136)
-> 6. [Mổ Xẻ Từng Dòng Code 5 Hàm Giao Dịch Trong Lớp `AuctionContract`](#6-mổ-xẻ-từng-dòng-code-5-hàm-giao-dịch-trong-lớp-auctioncontract)
->    - 6.1. [`startAuction`: Đưa NFT lên sàn & Khóa cọc min-ADA](#61-startauction-đưa-nft-lên-sàn--khóa-cọc-min-ada)
->    - 6.2. [`bid`: Đặt giá mới, Hoàn cọc Seller (First Bid) & Atomic Refund (Outbid)](#62-bid-đặt-giá-mới-hoàn-cọc-seller-first-bid--atomic-refund-outbid)
->    - 6.3. [`update`: Cập nhật giá sàn khởi điểm & Bảo toàn NFT](#63-update-cập-nhật-giá-sàn-khởi-điểm--bảo-toàn-nft)
->    - 6.4. [`cancel`: Hủy đấu giá thu hồi toàn bộ tài sản (Unconstrained Deadline)](#64-cancel-hủy-đấu-giá-thu-hồi-toàn-bộ-tài-sản-unconstrained-deadline)
->    - 6.5. [`close`: Chốt phiên sau Deadline & Kết toán cho Winner / Seller](#65-close-chốt-phiên-sau-deadline--kết-toán-cho-winner--seller)
-> 7. [Làm Chủ Thời Gian: POSIX Time, Slot Calibration & Validity Range](#7-làm-chủ-thời-gian-posix-time-slot-calibration--validity-range)
-> 8. [Phân Tích Chi Tiết Bộ 6 Kịch Bản Kiểm Thử Off-Chain (`lib/test_auction.ts`)](#8-phân-tích-chi-tiết-bộ-6-kịch-bản-kiểm-thử-off-chain-libtest_auctionts)
-> 9. [Tích Hợp Giao Diện Web3 DApp Next.js 16 App Router (`app/page.tsx`)](#9-tích-hợp-giao-diện-web3-dapp-nextjs-16-app-router-apppagetsx)
-> 10. [Tổng Kết Toàn Bộ Module 11 & Hướng Dẫn Vận Hành Preprod Testnet](#10-tổng-kết-toàn-bộ-module-11--hướng-dẫn-vận-hành-preprod-testnet)
+<hr />
 
----
+<h2>📋 Mục lục bài giảng</h2>
+<ol>
+<li><a href="#phan-1">Bức tranh Tầng Off-Chain trong Kiến trúc Web3 Cardano</a></li>
+<li><a href="#phan-2">Cấu trúc Thư mục &amp; Phân tích Chi tiết Các Tệp Mã Nguồn Off-Chain</a></li>
+<li><a href="#phan-3">Kỹ Thuật Chuẩn Hóa Double-CBOR &amp; Triệt Tiêu Lỗi Code 3116 (MalformedScripts)</a></li>
+<li><a href="#phan-4">Chuẩn Hóa Plutus JSON (CIP-57) &amp; Giải Pháp Lỗi <code>BigInt(undefined)</code></a></li>
+<li><a href="#phan-5">Quản Trị Execution Budget: Vô Hiệu Hóa Evaluator Tự Động &amp; Lỗi Code 3136</a></li>
+<li><a href="#phan-6">Mổ Xẻ Từng Dòng Code 5 Hàm Giao Dịch Trong Lớp <code>AuctionContract</code></a></li>
+<li><a href="#phan-7">Làm Chủ Thời Gian: POSIX Time, Slot Calibration &amp; Validity Range</a></li>
+<li><a href="#phan-8">Phân Tích Chi Tiết Bộ 6 Kịch Bản Kiểm Thử Off-Chain (<code>lib/test_auction.ts</code>)</a></li>
+<li><a href="#phan-9">Tích Hợp Giao Diện Web3 DApp Next.js 16 App Router (<code>app/page.tsx</code>)</a></li>
+<li><a href="#phan-10">Bài tập thực hành</a></li>
+<li><a href="#phan-11">Tổng Kết Toàn Bộ Module 11 &amp; Hướng Dẫn Vận Hành Preprod Testnet</a></li>
+</ol>
 
-## 1. Bức tranh Tầng Off-Chain trong Kiến trúc Web3 Cardano
+<hr />
 
-Trong kiến trúc Cardano EUTxO, Smart Contract on-chain không chủ động chạy như một tiến trình máy chủ. Nó chỉ đóng vai trò người thẩm định (Spending Validator) khi có một giao dịch gửi đến.  
+<h2 id="phan-1">1. Bức tranh Tầng Off-Chain trong Kiến trúc Web3 Cardano</h2>
+<p>Trong kiến trúc Cardano EUTxO, Smart Contract on-chain không chủ động chạy như một tiến trình máy chủ. Nó chỉ đóng vai trò người thẩm định (Spending Validator) khi có một giao dịch gửi đến.</p>
+<p>Nhiệm vụ của <strong>Tầng Off-Chain</strong> là cầu nối biến các thao tác của người dùng trên giao diện web thành các giao dịch Cardano EUTxO hợp lệ:</p>
+<ol>
+<li>Truy vấn đúng UTxO của sàn đấu giá trên mạng lưới thông qua Blockfrost Provider.</li>
+<li>Đóng gói mã máy Plutus V3 theo chuẩn Double-CBOR để không bị Cardano Node từ chối.</li>
+<li>Chuẩn hóa cấu trúc Datum và Redeemer theo đúng chuẩn CIP-57 Plutus JSON.</li>
+<li>Quản trị ngân sách tính toán CPU/Memory tất định mà không bị sập vì lỗi Evaluator.</li>
+<li>Cân bằng phí giao dịch, gắn chữ ký và submit lên blockchain an toàn.</li>
+</ol>
 
-Nhiệm vụ của **Tầng Off-Chain** là cầu nối biến các thao tác của người dùng trên giao diện web thành các giao dịch Cardano EUTxO hợp lệ:
-1. Truy vấn đúng UTxO của sàn đấu giá trên mạng lưới thông qua Blockfrost Provider.
-2. Đóng gói mã máy Plutus V3 theo chuẩn Double-CBOR để không bị Cardano Node từ chối.
-3. Chuẩn hóa cấu trúc Datum và Redeemer theo đúng chuẩn CIP-57 Plutus JSON.
-4. Quản trị ngân sách tính toán CPU/Memory tất định mà không bị sập vì lỗi Evaluator.
-5. Cân bằng phí giao dịch, gắn chữ ký và submit lên blockchain an toàn.
+<hr />
 
----
+<h2 id="phan-2">2. Cấu trúc Thư mục &amp; Phân tích Chi tiết Các Tệp Mã Nguồn Off-Chain</h2>
+<p>Toàn bộ mã nguồn off-chain và giao diện DApp nằm trong thư mục <code>frontend_app/</code>:</p>
+<ul>
+<li><code>lib/offchain.ts</code>: Lớp trung tâm <code>AuctionContract</code> kế thừa <code>TxInitiator</code>, điều phối <code>MeshTxBuilder</code> cho toàn bộ 5 nghiệp vụ giao dịch.</li>
+<li><code>lib/common.ts</code>: Khởi tạo lớp cơ sở <code>TxInitiator</code>, cấu hình kết nối Blockfrost Provider và trích xuất thông tin ví kết nối chuẩn CIP-30.</li>
+<li><code>lib/plutus.json</code>: Bản sao Plutus Blueprint được sinh ra từ lệnh <code>aiken build</code>.</li>
+<li><code>lib/test_auction.ts</code>: Bộ 6 kịch bản kiểm thử độc lập mô phỏng lắp ráp giao dịch.</li>
+<li><code>app/page.tsx</code>: Giao diện người dùng Web3 hiện đại xây dựng trên Next.js 16 và React 19.</li>
+</ul>
+<p><em>[📸 Chèn ảnh sơ đồ: Luồng kiến trúc Off-Chain — Người dùng (Browser) → Next.js 16 UI (app/page.tsx) → AuctionContract (lib/offchain.ts) đọc plutus.json &amp; truy vấn Blockfrost Provider → MeshTxBuilder trả TxHex chưa ký → Browser Wallet (Eternl/Lace) ký &amp; submit → Cardano Conway Ledger]</em></p>
 
-## 2. Cấu trúc Thư mục & Phân tích Chi tiết Các Tệp Mã Nguồn Off-Chain
+<hr />
 
-Toàn bộ mã nguồn off-chain và giao diện DApp nằm trong thư mục [`frontend_app/`](file:///media/nvhieu/Data/git/AI_code/3.Aiken-Course-2026/11.Auction/frontend_app/):
-- [`lib/offchain.ts`](file:///media/nvhieu/Data/git/AI_code/3.Aiken-Course-2026/11.Auction/frontend_app/lib/offchain.ts): Lớp trung tâm `AuctionContract` kế thừa `TxInitiator`, điều phối `MeshTxBuilder` cho toàn bộ 5 nghiệp vụ giao dịch.
-- [`lib/common.ts`](file:///media/nvhieu/Data/git/AI_code/3.Aiken-Course-2026/11.Auction/frontend_app/lib/common.ts): Khởi tạo lớp cơ sở `TxInitiator`, cấu hình kết nối Blockfrost Provider và trích xuất thông tin ví kết nối chuẩn CIP-30.
-- [`lib/plutus.json`](file:///media/nvhieu/Data/git/AI_code/3.Aiken-Course-2026/11.Auction/frontend_app/lib/plutus.json): Bản sao Plutus Blueprint được sinh ra từ lệnh `aiken build`.
-- [`lib/test_auction.ts`](file:///media/nvhieu/Data/git/AI_code/3.Aiken-Course-2026/11.Auction/frontend_app/lib/test_auction.ts): Bộ 6 kịch bản kiểm thử độc lập mô phỏng lắp ráp giao dịch.
-- [`app/page.tsx`](file:///media/nvhieu/Data/git/AI_code/3.Aiken-Course-2026/11.Auction/frontend_app/app/page.tsx): Giao diện người dùng Web3 hiện đại xây dựng trên Next.js 16 và React 19.
+<h2 id="phan-3">3. Kỹ Thuật Chuẩn Hóa Double-CBOR &amp; Triệt Tiêu Lỗi Code 3116 (MalformedScripts)</h2>
 
-```mermaid
-graph TD
-    User["Người dùng (Web3 Browser)"] -->|Kết nối ví CIP-30| UI["Next.js 16 UI (app/page.tsx)"]
-    UI -->|Gọi phương thức nghiệp vụ| Contract["AuctionContract (lib/offchain.ts)"]
-    Contract -->|Truy vấn UTxO sàn| Provider["Blockfrost Provider (Preprod)"]
-    Contract -->|Đọc Bytecode & Hash| Blueprint["plutus.json (Double-CBOR)"]
-    Contract -->|Lắp ráp Inputs/Outputs/Redeemer| TxBuilder["MeshTxBuilder (@meshsdk/core)"]
-    TxBuilder -->|Trả về TxHex chưa ký| UI
-    UI -->|Yêu cầu ký ví (Sign Tx)| Wallet["Browser Wallet (Eternl/Lace)"]
-    Wallet -->|Gửi Tx đã ký lên mạng| Provider
-    Provider -->|Xác nhận khối| Ledger["Cardano Conway Ledger"]
-```
+<h4>Bản chất lỗi MalformedScripts 3116</h4>
+<p>Khi biên dịch bằng <code>aiken build</code>, chuỗi <code>compiledCode</code> trong <code>plutus.json</code> được định dạng là <strong>Single-CBOR</strong> (1 lớp bọc CBOR bao quanh bytecode Flat). Khi đưa vào MeshJS thông qua các phương thức mặc định, SDK tự động giải mã và bóc mất lớp vỏ CBOR ngoài cùng này, làm lộ ra chuỗi Flat bytecode trần trụi (<code>01010032...</code>).</p>
+<p>Khi gửi giao dịch lên mạng, Node Cardano Conway đọc Witness Set và thấy thiếu lớp bọc CBOR ByteString hợp lệ, lập tức trả về lỗi:</p>
+<pre><code>{"code":3116,"message":"Some Plutus scripts in the witness set or in an output are invalid. Scripts must be well-formed flat-encoded Plutus scripts, CBOR-encoded. Yes, there's a double binary encoding..."}</code></pre>
 
----
-
-## 3. Kỹ Thuật Chuẩn Hóa Double-CBOR & Triệt Tiêu Lỗi Code 3116 (MalformedScripts)
-
-### Bản chất lỗi MalformedScripts 3116:
-Khi biên dịch bằng `aiken build`, chuỗi `compiledCode` trong `plutus.json` được định dạng là **Single-CBOR** (1 lớp bọc CBOR bao quanh bytecode Flat). Khi đưa vào MeshJS thông qua các phương thức mặc định, SDK tự động giải mã và bóc mất lớp vỏ CBOR ngoài cùng này, làm lộ ra chuỗi Flat bytecode trần trụi (`01010032...`).  
-Khi gửi giao dịch lên mạng, Node Cardano Conway đọc Witness Set và thấy thiếu lớp bọc CBOR ByteString hợp lệ, lập tức trả về lỗi:
-
-```json
-{"code":3116,"message":"Some Plutus scripts in the witness set or in an output are invalid. Scripts must be well-formed flat-encoded Plutus scripts, CBOR-encoded. Yes, there's a double binary encoding..."}
-```
-
-### Giải pháp kỹ thuật:
-Áp dụng hàm `applyParamsToScript` với mảng tham số rỗng `[]` để tự động đóng gói thêm một lớp vỏ CBOR thứ hai (Double-CBOR) trước khi tính Script Hash và địa chỉ:
-
-```typescript
-import { applyParamsToScript } from "@meshsdk/core";
+<h4>Giải pháp kỹ thuật</h4>
+<p>Áp dụng hàm <code>applyParamsToScript</code> từ <code>@meshsdk/core-cst</code> với mảng tham số rỗng <code>[]</code> để tự động đóng gói thêm một lớp vỏ CBOR thứ hai (Double-CBOR) trước khi tính Script Hash và địa chỉ:</p>
+<pre><code>import { applyParamsToScript } from "@meshsdk/core-cst";
 import blueprint from "./plutus.json";
 
 export class AuctionContract extends TxInitiator {
@@ -90,39 +77,29 @@ export class AuctionContract extends TxInitiator {
     );
     this.scriptAddress = this.getScriptAddress(this.scriptCbor);
   }
-}
-```
+}</code></pre>
+<p>Nhờ giải pháp này, chuỗi <code>this.scriptCbor</code> và địa chỉ <code>this.scriptAddress</code> khớp hoàn toàn với quy tắc thẩm định của Cardano Node (<code>addr_test1zzjluj...</code>). Lỗi 3116 được triệt tiêu hoàn toàn.</p>
 
-Nhờ giải pháp này, chuỗi `this.scriptCbor` và địa chỉ `this.scriptAddress` khớp hoàn toàn với quy tắc thẩm định của Cardano Node (`addr_test1zzjluj...`). Lỗi 3116 được triệt tiêu hoàn toàn.
+<hr />
 
----
+<h2 id="phan-4">4. Chuẩn Hóa Plutus JSON (CIP-57) &amp; Giải Pháp Lỗi <code>BigInt(undefined)</code></h2>
 
-## 4. Chuẩn Hóa Plutus JSON (CIP-57) & Giải Pháp Lỗi `BigInt(undefined)`
+<h4>Bản chất lỗi</h4>
+<p>Trong chuẩn CIP-57, đối tượng dữ liệu được biểu diễn dưới dạng: <code>{ "constructor": 0, "fields": [...] }</code>. Tuy nhiên, trong mã nguồn nội bộ của MeshJS, khi xây dựng các đối tượng Plutus Data dạng <code>"Mesh"</code>, thư viện tìm kiếm thuộc tính <code>data.alternative</code> để gọi <code>BigInt(data.alternative)</code>.</p>
+<p>Khi sử dụng các helper tạo địa chỉ chuẩn như <code>pubKeyAddress()</code>, đối tượng trả về chỉ có trường <code>constructor</code> mà không có trường <code>alternative</code>. Giá trị <code>alternative</code> bị <code>undefined</code>, gây ra lỗi Runtime:</p>
+<pre><code>TypeError: Cannot convert undefined to a BigInt</code></pre>
 
-### Bản chất lỗi:
-Trong chuẩn CIP-57, đối tượng dữ liệu được biểu diễn dưới dạng: `{ "constructor": 0, "fields": [...] }`.  
-Tuy nhiên, trong mã nguồn nội bộ của MeshJS, khi xây dựng các đối tượng Plutus Data dạng `"Mesh"`, thư viện tìm kiếm thuộc tính `data.alternative` để gọi: `BigInt(data.alternative)`.  
-Khi sử dụng các helper tạo địa chỉ chuẩn như `pubKeyAddress()`, đối tượng trả về chỉ có trường `constructor` mà không có trường `alternative`. Giá trị `alternative` bị `undefined`, gây ra lỗi Runtime:
-```text
-TypeError: Cannot convert undefined to a BigInt
-```
-
-### Hàm tiện ích `safePlutusJson`:
-Hàm duyệt đệ quy qua toàn bộ cây dữ liệu: bất cứ khi nào phát hiện một đối tượng có `fields` và có chỉ số constructor (hoặc alternative), nó đồng bộ đồng thời cả hai thuộc tính `constructor: tag` và `alternative: tag` bằng cùng một giá trị số nguyên, đồng thời chuyển đổi an toàn `bigint` thành kiểu số chuẩn:
-
-```typescript
-function safePlutusJson(obj: unknown): any {
+<h4>Hàm tiện ích <code>safePlutusJson</code></h4>
+<p>Hàm duyệt đệ quy qua toàn bộ cây dữ liệu: bất cứ khi nào phát hiện một đối tượng có <code>fields</code> và có chỉ số constructor (hoặc alternative), nó đồng bộ đồng thời cả hai thuộc tính <code>constructor: tag</code> và <code>alternative: tag</code> bằng cùng một giá trị số nguyên, đồng thời chuyển đổi an toàn <code>bigint</code> thành kiểu số chuẩn:</p>
+<pre><code>function safePlutusJson(obj: unknown): any {
   return JSON.parse(
-    JSON.stringify(obj, (_, v) => {
-      // 1. Chuyển đổi an toàn kiểu BigInt thành Number
+    JSON.stringify(obj, (_, v) =&gt; {
       if (typeof v === "bigint") return Number(v);
-
-      // 2. Đồng bộ song song cả 2 trường constructor và alternative
-      if (v && typeof v === "object" && !Array.isArray(v)) {
+      if (v &amp;&amp; typeof v === "object" &amp;&amp; !Array.isArray(v)) {
         const ctor = (v as any).constructor !== undefined ? Number((v as any).constructor) : undefined;
         const alt = (v as any).alternative !== undefined ? Number((v as any).alternative) : undefined;
         const tag = ctor !== undefined ? ctor : alt;
-        if (tag !== undefined && "fields" in (v as any)) {
+        if (tag !== undefined &amp;&amp; "fields" in (v as any)) {
           return {
             ...v,
             alternative: tag,
@@ -133,65 +110,66 @@ function safePlutusJson(obj: unknown): any {
       return v;
     })
   );
-}
-```
+}</code></pre>
+<p>Khi kết hợp với cờ kiểu <code>"JSON"</code> khi gọi <code>.txInRedeemerValue()</code> và <code>.txOutInlineDatumValue()</code>, MeshJS tuần tự hóa dữ liệu hoàn hảo mà không bao giờ gặp lỗi BigInt.</p>
 
-Khi kết hợp với cờ kiểu `"JSON"` khi gọi `.txInRedeemerValue()` và `.txOutInlineDatumValue()`, MeshJS tuần tự hóa dữ liệu hoàn hảo mà không bao giờ gặp lỗi BigInt.
+<hr />
 
----
+<h2 id="phan-5">5. Quản Trị Execution Budget: Vô Hiệu Hóa Evaluator Tự Động &amp; Lỗi Code 3136</h2>
+<p>Khi gọi <code>.complete()</code> trên <code>MeshTxBuilder</code>, thư viện thực hiện thuật toán <strong>Coin Selection</strong> để tự động chọn UTxO trả phí giao dịch. Quá trình này cần biết script tiêu tốn bao nhiêu CPU steps và Memory.</p>
+<p>Nếu bật Evaluator tự động, Mesh gửi một bản nháp giao dịch tạm thời (chưa cân bằng phí) sang Ogmios hoặc Blockfrost để nhờ chạy thử. Tuy nhiên, Ogmios từ chối bản nháp này ngay ở Phase-1 Validation do số dư đầu vào chưa khớp với đầu ra. Nếu SDK bắt lỗi và điền một ngân sách giả định, giao dịch khi submit chính thức lên Cardano Node sẽ bị từ chối với lỗi <code>Code 3136: Unexpected Script Failure (Execution budget exceeded)</code>.</p>
 
-## 5. Quản Trị Execution Budget: Vô Hiệu Hóa Evaluator Tự Động & Lỗi Code 3136
-
-Khi gọi `.complete()` trên `MeshTxBuilder`, thư viện thực hiện thuật toán **Coin Selection** để tự động chọn UTxO trả phí giao dịch. Quá trình này cần biết script tiêu tốn bao nhiêu CPU steps và Memory.  
-Nếu bật Evaluator tự động, Mesh gửi một bản nháp giao dịch tạm thời (chưa cân bằng phí) sang Ogmios hoặc Blockfrost để nhờ chạy thử. Tuy nhiên, Ogmios từ chối bản nháp này ngay ở Phase-1 Validation do số dư đầu vào chưa khớp với đầu ra. Nếu SDK bắt lỗi và điền một ngân sách giả định, giao dịch khi submit chính thức lên Cardano Node sẽ bị từ chối với lỗi:  
-`Code 3136: Unexpected Script Failure (Execution budget exceeded)`.
-
-### Giải pháp kỹ thuật:
-Chủ động vô hiệu hóa Evaluator tự động trong constructor:
-
-```typescript
-if (this.mesh.evaluator) {
+<h4>Giải pháp kỹ thuật</h4>
+<p>Chủ động vô hiệu hóa Evaluator tự động trong constructor của <code>AuctionContract</code>:</p>
+<pre><code>if (this.mesh.evaluator) {
   console.log("[AuctionContract] Disabling evaluator — manual budgets will be used from txInRedeemerValue calls.");
   (this.mesh as any).evaluator = undefined;
-}
-```
+}</code></pre>
+<p>Thay vào đó, dựa trên số liệu benchmark on-chain ở Bài 11.2, chúng ta trực tiếp cung cấp Manual Budget an toàn cho từng lời gọi redeemer:</p>
+<ul>
+<li><code>MkBid</code>: <code>{ mem: 800_000, steps: 250_000_000 }</code></li>
+<li><code>Update</code>: <code>{ mem: 350_000, steps: 100_000_000 }</code></li>
+<li><code>Cancel</code>: <code>{ mem: 350_000, steps: 100_000_000 }</code></li>
+<li><code>Close</code>: <code>{ mem: 700_000, steps: 200_000_000 }</code></li>
+</ul>
+<p>Giao dịch được xây dựng nhanh chóng, không phụ thuộc vào độ trễ của API đánh giá từ xa, và đảm bảo xác suất được mạng lưới chấp thuận cao.</p>
 
-Thay vào đó, dựa trên số liệu benchmark on-chain ở Bài 11.2, chúng ta trực tiếp cung cấp Manual Budget an toàn (dư dả khoảng 20-30% so với thực tế) cho từng lời gọi redeemer:
-- `MkBid`: `{ mem: 400_000, steps: 120_000_000 }`
-- `Update`: `{ mem: 350_000, steps: 100_000_000 }`
-- `Cancel`: `{ mem: 350_000, steps: 100_000_000 }`
-- `Close`: `{ mem: 700_000, steps: 200_000_000 }`
+<hr />
 
-Giao dịch được xây dựng nhanh chóng, không phụ thuộc vào độ trễ của API đánh giá từ xa, và đảm bảo 100% được mạng lưới chấp thuận.
+<h2 id="phan-6">6. Mổ Xẻ Từng Dòng Code 5 Hàm Giao Dịch Trong Lớp <code>AuctionContract</code></h2>
 
----
-
-## 6. Mổ Xẻ Từng Dòng Code 5 Hàm Giao Dịch Trong Lớp `AuctionContract`
-
-### 6.1. `startAuction`: Đưa NFT lên sàn & Khóa cọc min-ADA
-
-```typescript
-startAuction = async (
+<h4><code>startAuction</code>: Đưa NFT lên sàn &amp; Khóa cọc min-ADA</h4>
+<p>Trước tiên, làm tròn <code>deadlineMs</code> về giây chẵn (khớp quy ước 1 slot = 1 giây của Cardano) và kiểm tra tính hợp lệ của các tham số đầu vào:</p>
+<pre><code>startAuction = async (
   nftAssets: Asset[],
   minBidInLovelace: number,
   deadlineMs: number,
   minIncrementInLovelace: number = 1_000_000
-) => {
-  // 1. Làm tròn deadline về giây chẵn để khớp với Slot Cardano
+) =&gt; {
   deadlineMs = Math.floor(deadlineMs / 1000) * 1000;
+  ...
+  if (!nftAssets || nftAssets.length === 0) {
+    throw new Error("startAuction requires at least one NFT/Token asset.");
+  }
+  if (minBidInLovelace &lt;= 0) {
+    throw new Error("minBidInLovelace must be greater than 0.");
+  }
+  if (minIncrementInLovelace &lt;= 0) {
+    throw new Error("minIncrementInLovelace must be greater than 0.");
+  }
+  if (deadlineMs &lt;= Date.now()) {
+    throw new Error("deadlineMs must be a future POSIX timestamp (ms).");
+  }</code></pre>
 
-  // 2. Thẩm định tính hợp lệ của tham số
-  if (!nftAssets || nftAssets.length === 0) throw new Error("Cần ít nhất 1 NFT.");
-  if (minBidInLovelace <= 0) throw new Error("minBid phải lớn hơn 0.");
-  if (deadlineMs <= Date.now()) throw new Error("Deadline phải nằm trong tương lai.");
-
-  this.mesh.reset();
+<p>Tiếp theo, lọc sạch các đơn vị <code>lovelace</code> rác khỏi mảng <code>nftAssets</code> để khớp với kiểu <code>MValue</code> trên Aiken, tạo Inline Datum ban đầu (<code>highest_bid = None</code>) và dựng giao dịch gửi NFT vào Script Address (<code>MeshTxBuilder</code> sẽ tự động bổ sung lượng min-UTxO Lovelace):</p>
+<pre><code>  this.mesh.reset();
   const { utxos, walletAddress } = await this.getWalletInfoForTx();
 
-  // 3. Lọc sạch NFT, loại bỏ các đơn vị Lovelace rác
-  const cleanNftAssets = nftAssets.filter((a) => a.unit !== "lovelace" && a.unit !== "");
+  const cleanNftAssets = nftAssets.filter((a) =&gt; a.unit !== "lovelace" &amp;&amp; a.unit !== "");
+  if (cleanNftAssets.length === 0) {
+    throw new Error("startAuction requires at least one NFT/Token asset (not ADA).");
+  }
 
-  // 4. Tạo Inline Datum ban đầu (highest_bid = None)
   const outputDatum = auctionDatum(
     walletAddress,
     deadlineMs,
@@ -200,7 +178,6 @@ startAuction = async (
     cleanNftAssets
   );
 
-  // 5. Dựng giao dịch chuyển NFT và khóa Inline Datum tại Script Address
   await this.mesh
     .txOut(this.scriptAddress, cleanNftAssets)
     .txOutInlineDatumValue(outputDatum, "JSON")
@@ -209,45 +186,38 @@ startAuction = async (
     .complete();
 
   return this.mesh.txHex;
-};
-```
+};</code></pre>
 
-**Chi tiết thực thi:**
-- Làm tròn thời gian về giây chẵn để khớp với quy ước 1 slot = 1 giây của Cardano.
-- Lọc bỏ các đơn vị Lovelace rác khỏi mảng `nftAssets` để cấu trúc khớp chính xác với kiểu `MValue` trên Aiken.
-- Tạo Plutus JSON Datum với `highest_bid: None` và gửi NFT vào Script Address.
-- `MeshTxBuilder` tự động tính toán lượng min-UTxO Lovelace theo quy định của sổ cái và bổ sung vào output của script.
-
----
-
-### 6.2. `bid`: Đặt giá mới, Hoàn cọc Seller (First Bid) & Atomic Refund (Outbid)
-
-```typescript
-bid = async (auctionUtxo: UTxO, amountInLovelace: number) => {
+<h4><code>bid</code>: Đặt giá mới, Hoàn cọc Seller (First Bid) &amp; Atomic Refund (Outbid)</h4>
+<p>Hàm làm mới UTxO từ Blockfrost để tránh lỗi Concurrency, giải mã Datum hiện tại và kiểm tra mức giá đặt mới (phải đạt ít nhất <code>min_bid</code> ở lượt đầu hoặc cao hơn giá cũ ít nhất <code>min_increment</code> ở lượt outbid):</p>
+<pre><code>bid = async (auctionUtxo: UTxO, amountInLovelace: number) =&gt; {
   this.mesh.reset();
   const { utxos, walletAddress, collateral } = await this.getWalletInfoForTx();
-  
-  // 1. Refresh UTxO mới nhất từ Blockfrost để tránh lỗi Concurrency
   let targetUtxo = auctionUtxo;
-  if (this.fetcher) {
-    const fresh = await this._getUtxoByTxHash(auctionUtxo.input.txHash, this.scriptCbor);
-    if (fresh) targetUtxo = fresh;
-  }
+  try {
+    if (this.fetcher) {
+      const fresh = await this._getUtxoByTxHash(auctionUtxo.input.txHash, this.scriptCbor);
+      if (fresh) targetUtxo = fresh;
+    }
+  } catch (e) { ... }
 
-  // 2. Giải mã Datum hiện tại trên UTxO
   const decoded = decodeAuctionDatum(targetUtxo.output.plutusData!, this.networkId);
-  const { sellerAddress, deadlineMs, minBidInLovelace, minIncrementInLovelace = 1_000_000 } = decoded;
+  const sellerAddress = decoded.sellerAddress;
+  const deadlineMs = decoded.deadlineMs;
+  const minBidInLovelace = decoded.minBidInLovelace;
+  const minIncrementInLovelace = decoded.minIncrementInLovelace || 1_000_000;
   const previousHighestBidder = decoded.highestBidderAddress;
   const previousHighestBidAmount = decoded.highestBidAmount || 0;
 
-  // 3. Kiểm tra tính hợp lệ của mức giá mới trước khi dựng giao dịch
-  if (amountInLovelace < minBidInLovelace) throw new Error("Giá bid thấp hơn min_bid.");
-  if (previousHighestBidAmount && amountInLovelace < previousHighestBidAmount + minIncrementInLovelace) {
-    throw new Error(`Giá đặt mới phải cao hơn giá cũ ít nhất ${minIncrementInLovelace / 1e6} ADA.`);
+  if (amountInLovelace &lt; minBidInLovelace) {
+    throw new Error(`Bid amount (${amountInLovelace / 1e6} ADA) must be at least min bid (${minBidInLovelace / 1e6} ADA).`);
   }
+  if (previousHighestBidAmount &amp;&amp; amountInLovelace &lt; previousHighestBidAmount + minIncrementInLovelace) {
+    throw new Error(`Giá đặt mới (${amountInLovelace / 1e6} ADA) phải cao hơn giá cao nhất hiện tại ít nhất ${minIncrementInLovelace / 1e6} ADA (tối thiểu ${(previousHighestBidAmount + minIncrementInLovelace) / 1e6} ADA).`);
+  }</code></pre>
 
-  // 4. Chuẩn bị Datum mới cập nhật người dẫn đầu
-  const nftAssets = targetUtxo.output.amount.filter((a) => a.unit !== "lovelace");
+<p>Sau đó, tạo Datum mới, chuẩn bị mảng tài sản <code>scriptAmount</code> gồm NFT và số tiền bid mới, tính cận trên <code>invalidHereafterSlot</code> (trước deadline ít nhất 2 slot) và khởi tạo transaction builder chi tiêu Script UTxO với manual budget <code>{ mem: 800000, steps: 250000000 }</code>:</p>
+<pre><code>  const nftAssets = targetUtxo.output.amount.filter((a) =&gt; a.unit !== "lovelace");
   const outputDatum = auctionDatum(
     sellerAddress,
     deadlineMs,
@@ -258,277 +228,404 @@ bid = async (auctionUtxo: UTxO, amountInLovelace: number) => {
     amountInLovelace
   );
 
-  // 5. Tính toán Slot Bounds cho khoảng thời gian hiệu lực
+  const scriptAmount: Asset[] = [
+    { unit: "lovelace", quantity: amountInLovelace.toString() },
+    ...nftAssets,
+  ];
+
   const currentSlot = posixToSlot(Date.now(), this.networkId);
   const deadlineSlot = posixToSlot(deadlineMs, this.networkId);
   const invalidHereafterSlot = Math.min(deadlineSlot - 2, currentSlot + 600);
 
-  // 6. Dựng giao dịch chi tiêu Script UTxO
   const builder = this.mesh
     .spendingPlutusScript(this.languageVersion)
-    .txIn(targetUtxo.input.txHash, targetUtxo.input.outputIndex, targetUtxo.output.amount, targetUtxo.output.address)
+    .txIn(
+      targetUtxo.input.txHash,
+      targetUtxo.input.outputIndex,
+      targetUtxo.output.amount,
+      targetUtxo.output.address
+    )
     .txInScript(this.scriptCbor)
     .txInInlineDatumPresent()
-    .txInRedeemerValue(mkBidRedeemer(walletAddress, amountInLovelace), "JSON", { mem: 400000, steps: 120000000 })
-    .txOut(this.scriptAddress, [{ unit: "lovelace", quantity: amountInLovelace.toString() }, ...nftAssets])
-    .txOutInlineDatumValue(outputDatum, "JSON");
+    .txInRedeemerValue(mkBidRedeemer(walletAddress, amountInLovelace), "JSON", { mem: 800000, steps: 250000000 })
+    .txOut(this.scriptAddress, scriptAmount)
+    .txOutInlineDatumValue(outputDatum, "JSON");</code></pre>
 
-  // 7. XỬ LÝ PHÂN NHÁNH HOÀN TIỀN CỐT LÕI:
-  if (previousHighestBidder && previousHighestBidAmount > 0) {
-    // KỊCH BẢN OUTBID: Hoàn 100% tiền cho bidder trước đó
-    builder.txOut(previousHighestBidder, [{ unit: "lovelace", quantity: previousHighestBidAmount.toString() }]);
+<p>Xử lý phân nhánh hoàn tiền cốt lõi: nếu là <strong>Outbid</strong> thì tạo output Atomic Push Refund hoàn 100% tiền cho <code>previousHighestBidder</code>; nếu là <strong>Lượt Bid Đầu Tiên</strong> thì trích xuất khoản tiền cọc min-ADA ban đầu (kiểm tra cả <code>unit === "lovelace"</code> và <code>unit === ""</code>) trả thẳng về ví <code>sellerAddress</code>, rồi gắn <code>invalidHereafter</code> và <code>collateral</code> để hoàn tất:</p>
+<pre><code>  if (previousHighestBidder &amp;&amp; previousHighestBidAmount &gt; 0) {
+    builder.txOut(previousHighestBidder, [
+      { unit: "lovelace", quantity: previousHighestBidAmount.toString() },
+    ]);
   } else {
-    // KỊCH BẢN FIRST BID: Hoàn trả lại tiền cọc min-ADA ban đầu cho Seller
-    const initialLovelace = targetUtxo.output.amount.find((a) => a.unit === "lovelace")?.quantity || "2000000";
-    builder.txOut(sellerAddress, [{ unit: "lovelace", quantity: initialLovelace }]);
+    const lovelaceEntry = targetUtxo.output.amount.find((a) =&gt; a.unit === "lovelace" || a.unit === "");
+    const initialLovelace = lovelaceEntry ? lovelaceEntry.quantity.toString() : "2000000";
+    builder.txOut(sellerAddress, [
+      { unit: "lovelace", quantity: initialLovelace },
+    ]);
   }
 
-  // 8. Khóa cận trên thời gian, gán tài sản thế chấp (Collateral) và hoàn tất
   await builder
     .invalidHereafter(invalidHereafterSlot)
     .changeAddress(walletAddress)
-    .txInCollateral(collateral.input.txHash, collateral.input.outputIndex, collateral.output.amount, collateral.output.address)
+    .txInCollateral(
+      collateral.input.txHash,
+      collateral.input.outputIndex,
+      collateral.output.amount,
+      collateral.output.address
+    )
     .selectUtxosFrom(utxos)
     .complete();
 
   return this.mesh.txHex;
-};
-```
+};</code></pre>
 
-**Chi tiết thực thi:**
-- Nếu là **Lượt Bid Đầu Tiên** (`highest_bid == None`), dòng 221-222 trích xuất khoản tiền cọc min-ADA (khoảng 2 ADA) mà người bán đã bỏ ra lúc tạo sàn, tạo một output chuyển thẳng 2 ADA này về ví của `sellerAddress`. Người bán nhận lại cọc ngay lập tức.
-- Nếu là **Lượt Bid Tiếp Theo (Outbid)**, dòng 217-218 kích hoạt cơ chế **Atomic Push Refund**: Tạo một output gửi trả đủ 100% số tiền của người đặt giá trước về tận ví của họ.
-- Đặt `.invalidHereafter(invalidHereafterSlot)` với giá trị `deadlineSlot - 2`, đảm bảo giao dịch chỉ có hiệu lực trước khi phiên đấu giá hết giờ ít nhất 2 giây, tránh trường hợp trễ mạng làm giao dịch rơi vào mốc sau deadline.
+<h4><code>update</code>: Cập nhật giá sàn khởi điểm &amp; Bảo toàn NFT</h4>
+<p>Hàm kiểm tra <code>newMinBidInLovelace &gt; 0</code>, làm mới UTxO, giải mã Datum bằng <code>safePlutusJson(parseAuctionDatum(...))</code> và kiểm tra quyền chính chủ (<code>userPkh === sellerPkh</code>), trạng thái chưa có bid (<code>tag === 1</code>) và còn trước deadline:</p>
+<pre><code>update = async (auctionUtxo: UTxO, newMinBidInLovelace: number) =&gt; {
+  if (newMinBidInLovelace &lt;= 0) {
+    throw new Error("newMinBidInLovelace must be greater than 0.");
+  }
 
----
-
-### 6.3. `update`: Cập nhật giá sàn khởi điểm & Bảo toàn NFT
-
-```typescript
-update = async (auctionUtxo: UTxO, newMinBidInLovelace: number) => {
   this.mesh.reset();
   const { utxos, walletAddress, collateral } = await this.getWalletInfoForTx();
-  const decoded = decodeAuctionDatum(auctionUtxo.output.plutusData!, this.networkId);
 
-  // 1. Kiểm tra điều kiện: Chưa có ai bid mới được phép sửa giá
-  if (decoded.highestBidderAddress) throw new Error("Không thể sửa giá khi đã có người đặt giá.");
+  let targetUtxo = auctionUtxo;
+  try {
+    if (this.fetcher) {
+      const fresh = await this._getUtxoByTxHash(auctionUtxo.input.txHash, this.scriptCbor);
+      if (fresh) targetUtxo = fresh;
+    }
+  } catch (e) { ... }
 
-  const { pubKeyHash: sellerPkh } = deserializeAddress(walletAddress);
-  const currentSlot = posixToSlot(Date.now(), this.networkId);
-  const deadlineSlot = posixToSlot(decoded.deadlineMs, this.networkId);
-  const invalidHereafterSlot = Math.min(deadlineSlot - 2, currentSlot + 600);
+  if (!targetUtxo.output.plutusData) {
+    throw new Error("Target auction UTxO missing Plutus inline datum.");
+  }
 
-  // 2. Bảo toàn danh sách NFT
-  const nftAssets = auctionUtxo.output.amount.filter((a) => a.unit !== "lovelace");
-  const newDatum = auctionDatum(
-    decoded.sellerAddress,
-    decoded.deadlineMs,
+  const inlineDatum = safePlutusJson(parseAuctionDatum(targetUtxo.output.plutusData)) as any;
+  const sellerAddress = serializeAddressObj(inlineDatum.fields[0], this.networkId);
+  ...
+  const { pubKeyHash: userPkh } = deserializeAddress(walletAddress);
+  const { pubKeyHash: sellerPkh } = deserializeAddress(sellerAddress);
+
+  if (userPkh !== sellerPkh) {
+    throw new Error("Only the auction seller can update the minimum bid.");
+  }
+  const isNoBidsYet = tag === 1;
+  if (!isNoBidsYet) {
+    throw new Error("Cannot update price after bids have been placed.");
+  }
+  if (deadlineMs &lt;= Date.now()) {
+    throw new Error("Cannot update price after auction deadline has passed.");
+  }</code></pre>
+
+<p>Tạo <code>outputDatum</code> mới giữ nguyên mọi trường cấu hình (chỉ cập nhật <code>min_bid</code>), chuyển nguyên vẹn <code>targetUtxo.output.amount</code> (gồm cả NFT lẫn min-ADA cọc) vào lại Script Output mới để thỏa mãn <code>is_asset_preserved</code> trên on-chain và gắn chữ ký <code>sellerPkh</code>:</p>
+<pre><code>  const nftAssets = targetUtxo.output.amount.filter((a) =&gt; a.unit !== "lovelace");
+  const outputDatum = auctionDatum(
+    sellerAddress,
+    deadlineMs,
     newMinBidInLovelace,
-    decoded.minIncrementInLovelace,
+    minIncrementInLovelace,
     nftAssets
   );
 
-  const currentLovelace = auctionUtxo.output.amount.find((a) => a.unit === "lovelace")?.quantity || "2000000";
+  const currentSlot = posixToSlot(Date.now(), this.networkId);
+  const deadlineSlot = posixToSlot(deadlineMs, this.networkId);
+  const invalidHereafterSlot = Math.min(deadlineSlot - 2, currentSlot + 600);
 
-  // 3. Dựng giao dịch ký bởi Seller và bảo toàn tài sản trong Continuing Output
   await this.mesh
     .spendingPlutusScript(this.languageVersion)
-    .txIn(auctionUtxo.input.txHash, auctionUtxo.input.outputIndex, auctionUtxo.output.amount, auctionUtxo.output.address)
+    .txIn(
+      targetUtxo.input.txHash,
+      targetUtxo.input.outputIndex,
+      targetUtxo.output.amount,
+      targetUtxo.output.address
+    )
     .txInScript(this.scriptCbor)
-    .txInRedeemerValue(updateRedeemer(newMinBidInLovelace), "JSON", { mem: 350000, steps: 100000000 })
     .txInInlineDatumPresent()
+    .txInRedeemerValue(updateRedeemer(newMinBidInLovelace), "JSON", { mem: 350000, steps: 100000000 })
+    .txOut(this.scriptAddress, targetUtxo.output.amount)
+    .txOutInlineDatumValue(outputDatum, "JSON")
     .requiredSignerHash(sellerPkh)
-    .txOut(this.scriptAddress, [...nftAssets, { unit: "lovelace", quantity: String(currentLovelace) }])
-    .txOutInlineDatumValue(newDatum, "JSON")
     .invalidHereafter(invalidHereafterSlot)
     .changeAddress(walletAddress)
-    .txInCollateral(collateral.input.txHash, collateral.input.outputIndex, collateral.output.amount, collateral.output.address)
+    .txInCollateral(
+      collateral.input.txHash,
+      collateral.input.outputIndex,
+      collateral.output.amount,
+      collateral.output.address
+    )
     .selectUtxosFrom(utxos)
     .complete();
 
   return this.mesh.txHex;
-};
-```
+};</code></pre>
 
-**Chi tiết thực thi:**
-- Đính kèm Public Key Hash của người bán qua `.requiredSignerHash(sellerPkh)`.
-- Đưa toàn bộ `nftAssets` và số dư Lovelace hiện tại vào lại Script Output mới, phối hợp với điều kiện `is_asset_preserved` trên Smart contract để đảm bảo tài sản đấu giá được bảo toàn nguyên vẹn 100%.
-
----
-
-### 6.4. `cancel`: Hủy đấu giá thu hồi toàn bộ tài sản (Unconstrained Deadline)
-
-```typescript
-cancel = async (auctionUtxo: UTxO) => {
+<h4><code>cancel</code>: Hủy đấu giá thu hồi toàn bộ tài sản (Unconstrained Deadline)</h4>
+<p>Hàm kiểm tra phiên đấu giá chưa có ai đặt giá và ví hiện tại là chính chủ Seller:</p>
+<pre><code>cancel = async (auctionUtxo: UTxO) =&gt; {
   this.mesh.reset();
   const { utxos, walletAddress, collateral } = await this.getWalletInfoForTx();
-  const decoded = decodeAuctionDatum(auctionUtxo.output.plutusData!, this.networkId);
+  let targetUtxo = auctionUtxo;
+  try {
+    if (this.fetcher) {
+      const fresh = await this._getUtxoByTxHash(auctionUtxo.input.txHash, this.scriptCbor);
+      if (fresh) targetUtxo = fresh;
+    }
+  } catch (e) { ... }
 
-  if (decoded.highestBidderAddress) throw new Error("Không thể hủy khi đã có người đặt giá.");
+  if (!targetUtxo.output.plutusData) {
+    throw new Error("Target auction UTxO missing Plutus inline datum.");
+  }
 
-  const { pubKeyHash: sellerPkh } = deserializeAddress(walletAddress);
-  const currentSlot = posixToSlot(Date.now(), this.networkId);
-  const deadlineSlot = posixToSlot(decoded.deadlineMs, this.networkId);
+  const decoded = decodeAuctionDatum(targetUtxo.output.plutusData, this.networkId);
+  const deadlineMs = decoded.deadlineMs;
+
+  if (decoded.highestBidderAddress) {
+    throw new Error("Không thể hủy phiên đấu giá khi đã có người đặt giá!");
+  }
+
+  const { pubKeyHash: userPkh } = deserializeAddress(walletAddress);
+  const sellerPkh =
+    decoded.sellerPkh ||
+    (decoded.sellerAddress
+      ? deserializeAddress(decoded.sellerAddress).pubKeyHash
+      : "");
+
+  if (sellerPkh &amp;&amp; userPkh !== sellerPkh) {
+    throw new Error("Only the auction seller can cancel this auction.");
+  }</code></pre>
+
+<p>Dựng giao dịch hoàn trả trọn vẹn <code>targetUtxo.output.amount</code> (NFT + tiền cọc min-ADA) về ví Seller và thiết lập <code>invalidHereafter</code> linh hoạt cho cả trước lẫn sau deadline:</p>
+<pre><code>  const currentSlot = posixToSlot(Date.now(), this.networkId);
+  const deadlineSlot = posixToSlot(deadlineMs, this.networkId);
 
   const builder = this.mesh
     .spendingPlutusScript(this.languageVersion)
-    .txIn(auctionUtxo.input.txHash, auctionUtxo.input.outputIndex, auctionUtxo.output.amount, auctionUtxo.output.address)
+    .txIn(
+      targetUtxo.input.txHash,
+      targetUtxo.input.outputIndex,
+      targetUtxo.output.amount,
+      targetUtxo.output.address
+    )
     .txInInlineDatumPresent()
     .txInRedeemerValue(cancelRedeemer(), "JSON", { mem: 350000, steps: 100000000 })
     .txInScript(this.scriptCbor)
-    .txOut(walletAddress, auctionUtxo.output.amount) // Hoàn trả trọn vẹn NFT + 2 ADA cọc về ví Seller
-    .requiredSignerHash(sellerPkh);
+    .txOut(walletAddress, targetUtxo.output.amount)
+    .requiredSignerHash(sellerPkh || userPkh);
 
-  // Cho phép hủy linh hoạt cả trước hoặc sau deadline
-  if (Date.now() < decoded.deadlineMs) {
-    builder.invalidHereafter(Math.min(deadlineSlot - 2, currentSlot + 600));
+  if (Date.now() &lt; deadlineMs) {
+    const invalidHereafterSlot = Math.min(deadlineSlot - 2, currentSlot + 600);
+    builder.invalidHereafter(invalidHereafterSlot);
   } else {
     builder.invalidHereafter(currentSlot + 600);
   }
 
   await builder
     .changeAddress(walletAddress)
-    .txInCollateral(collateral.input.txHash, collateral.input.outputIndex, collateral.output.amount, collateral.output.address)
+    .txInCollateral(
+      collateral.input.txHash,
+      collateral.input.outputIndex,
+      collateral.output.amount,
+      collateral.output.address
+    )
     .selectUtxosFrom(utxos)
     .complete();
 
   return this.mesh.txHex;
-};
-```
+};</code></pre>
 
-**Chi tiết thực thi:**
-- Lệnh `.txOut(walletAddress, auctionUtxo.output.amount)` lấy trọn vẹn 100% tài sản trong UTxO của sàn (bao gồm cả NFT lẫn 2 ADA cọc ban đầu) trả thẳng về ví người bán.
-- Nhờ hợp đồng không ràng buộc mốc thời gian đối với hành động Cancel, người bán có thể hủy phiên đấu giá bất cứ lúc nào (trước hoặc sau khi deadline kết thúc), miễn là chưa từng có ai bid.
-
----
-
-### 6.5. `close`: Chốt phiên sau Deadline & Kết toán cho Winner / Seller
-
-```typescript
-close = async (auctionUtxo: UTxO) => {
+<h4><code>close</code>: Chốt phiên sau Deadline &amp; Kết toán cho Winner / Seller</h4>
+<p>Kiểm tra phiên đấu giá bắt buộc phải có người thắng cuộc (nếu không có bid, người bán phải dùng <code>cancel</code> để thu hồi tài sản):</p>
+<pre><code>close = async (auctionUtxo: UTxO) =&gt; {
   this.mesh.reset();
   const { utxos, walletAddress, collateral } = await this.getWalletInfoForTx();
-  const decoded = decodeAuctionDatum(auctionUtxo.output.plutusData!, this.networkId);
+  let targetUtxo = auctionUtxo;
+  try {
+    if (this.fetcher) {
+      const fresh = await this._getUtxoByTxHash(auctionUtxo.input.txHash, this.scriptCbor);
+      if (fresh) targetUtxo = fresh;
+    }
+  } catch (e) { ... }
 
-  const { sellerAddress, deadlineMs, highestBidderAddress, highestBidAmount = 0 } = decoded;
-
-  // Bắt buộc phải có người đặt giá thắng cuộc
-  if (!highestBidderAddress || highestBidAmount <= 0) {
-    throw new Error("Không thể Close khi không có người đặt giá. Hãy dùng chức năng Cancel để rút tài sản.");
+  if (!targetUtxo.output.plutusData) {
+    throw new Error("Target auction UTxO missing Plutus inline datum.");
   }
 
-  const nftAssets = auctionUtxo.output.amount.filter((a) => a.unit !== "lovelace");
-  const currentSlot = posixToSlot(Date.now(), this.networkId);
-  const deadlineSlot = posixToSlot(deadlineMs, this.networkId);
+  const decoded = decodeAuctionDatum(targetUtxo.output.plutusData!, this.networkId);
+  const sellerAddress = decoded.sellerAddress;
+  const deadlineMs = decoded.deadlineMs;
+  const highestBidderAddress = decoded.highestBidderAddress;
+  const highestBidAmount = decoded.highestBidAmount || 0;
 
-  // BẮT BUỘC: lowerBoundSlot phải lớn hơn deadlineSlot để thỏa mãn is_entirely_after
+  if (!highestBidderAddress || highestBidAmount &lt;= 0) {
+    throw new Error("Không thể Close phiên đấu giá khi không có người đặt giá. Người bán vui lòng sử dụng chức năng Hủy (Cancel) để thu hồi tài sản an toàn.");
+  }</code></pre>
+
+<p>Tạo 2 outputs phân phối (NFT + 2 ADA min-UTxO cho <code>highestBidderAddress</code>, tiền thắng cuộc cho <code>sellerAddress</code>), sau đó ép cận dưới <code>lowerBoundSlot = deadlineSlot + 1</code> và gắn <code>.invalidBefore(lowerBoundSlot)</code> để thỏa mãn <code>interval.is_entirely_after</code> trên on-chain:</p>
+<pre><code>  const nftAssets = targetUtxo.output.amount.filter((a) =&gt; a.unit !== "lovelace");
+
+  const builder = this.mesh
+    .spendingPlutusScript(this.languageVersion)
+    .txIn(
+      targetUtxo.input.txHash,
+      targetUtxo.input.outputIndex,
+      targetUtxo.output.amount,
+      targetUtxo.output.address
+    )
+    .txInScript(this.scriptCbor)
+    .txInInlineDatumPresent()
+    .txInRedeemerValue(closeRedeemer(), "JSON", { mem: 700000, steps: 200000000 });
+
+  const MIN_UTXO_LOVELACE = 2_000_000;
+  const sellerLovelace = Math.max(highestBidAmount, MIN_UTXO_LOVELACE);
+  const nftOutputAssets = [
+    ...nftAssets,
+    { unit: "lovelace", quantity: "2000000" },
+  ];
+  builder
+    .txOut(highestBidderAddress, nftOutputAssets)
+    .txOut(sellerAddress, [{ unit: "lovelace", quantity: sellerLovelace.toString() }]);
+
+  const deadlineSlot = posixToSlot(deadlineMs, this.networkId);
+  const currentSlot = posixToSlot(Date.now(), this.networkId);
+
+  if (currentSlot &lt;= deadlineSlot) {
+    throw new Error("Phiên đấu giá chưa kết thúc (chưa quá hạn chót).");
+  }
+
   const lowerBoundSlot = deadlineSlot + 1;
   const upperBoundSlot = currentSlot + 600;
 
-  const nftOutputAssets = [
-    ...nftAssets,
-    { unit: "lovelace", quantity: "2000000" }, // min-UTxO đi kèm NFT chuyển cho Winner
-  ];
-
-  await this.mesh
-    .spendingPlutusScript(this.languageVersion)
-    .txIn(auctionUtxo.input.txHash, auctionUtxo.input.outputIndex, auctionUtxo.output.amount, auctionUtxo.output.address)
-    .txInScript(this.scriptCbor)
-    .txInInlineDatumPresent()
-    .txInRedeemerValue(closeRedeemer(), "JSON", { mem: 700000, steps: 200000000 })
-    .txOut(sellerAddress, [{ unit: "lovelace", quantity: String(highestBidAmount) }]) // Tiền thắng về Seller
-    .txOut(highestBidderAddress, nftOutputAssets)                                    // NFT về Winner
+  await builder
     .invalidBefore(lowerBoundSlot)
     .invalidHereafter(upperBoundSlot)
     .changeAddress(walletAddress)
-    .txInCollateral(collateral.input.txHash, collateral.input.outputIndex, collateral.output.amount, collateral.output.address)
+    .txInCollateral(
+      collateral.input.txHash,
+      collateral.input.outputIndex,
+      collateral.output.amount,
+      collateral.output.address
+    )
     .selectUtxosFrom(utxos)
     .complete();
 
   return this.mesh.txHex;
-};
-```
+};</code></pre>
 
-**Chi tiết thực thi:**
-- Thiết lập `const lowerBoundSlot = deadlineSlot + 1` và `.invalidBefore(lowerBoundSlot)` để khoảng thời gian hiệu lực nằm hoàn toàn SAU deadline (`is_entirely_after`).
-- Tạo 2 outputs phân phối: Output 1 chuyển toàn bộ số tiền thắng đấu giá về cho `sellerAddress`, Output 2 chuyển NFT kèm theo 2 ADA min-UTxO về cho `highestBidderAddress`.
+<hr />
 
----
+<h2 id="phan-7">7. Làm Chủ Thời Gian: POSIX Time, Slot Calibration &amp; Validity Range</h2>
+<p>Bảng tra cứu thiết lập thời gian cho toàn bộ 5 hành động:</p>
 
-## 7. Làm Chủ Thời Gian: POSIX Time, Slot Calibration & Validity Range
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+<thead>
+<tr style="background-color: #f2f2f2;">
+<th>Hành động</th>
+<th>Điều kiện On-chain trong Validator</th>
+<th>Thiết lập <code>invalidBefore</code></th>
+<th>Thiết lập <code>invalidHereafter</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>startAuction</code></td>
+<td>Không kiểm tra thời gian</td>
+<td>Không cần đặt</td>
+<td>Không cần đặt</td>
+</tr>
+<tr>
+<td><code>bid</code></td>
+<td><code>interval.is_entirely_before(range, deadline)</code></td>
+<td>Không cần đặt</td>
+<td><code>Math.min(deadlineSlot - 2, currentSlot + 600)</code></td>
+</tr>
+<tr>
+<td><code>update</code></td>
+<td><code>interval.is_entirely_before(range, deadline)</code></td>
+<td>Không cần đặt</td>
+<td><code>Math.min(deadlineSlot - 2, currentSlot + 600)</code></td>
+</tr>
+<tr>
+<td><code>cancel</code></td>
+<td>Không ràng buộc deadline</td>
+<td>Không cần đặt</td>
+<td><code>Math.min(deadlineSlot - 2, currentSlot + 600)</code> (trước deadline) hoặc <code>currentSlot + 600</code> (sau deadline)</td>
+</tr>
+<tr>
+<td><code>close</code></td>
+<td><code>interval.is_entirely_after(range, deadline)</code></td>
+<td><code>deadlineSlot + 1</code> (<strong>Bắt buộc</strong>)</td>
+<td><code>currentSlot + 600</code> (Buffer 10 phút)</td>
+</tr>
+</tbody>
+</table>
 
-Bảng tra cứu thiết lập thời gian cho toàn bộ 5 hành động:
+<p>Hàm <code>posixToSlot()</code> sử dụng thông số chính thức của mạng Cardano (trên Preprod: <code>zeroTime = 1654041600000</code>, <code>slotLength = 1000</code>). Buffer 600 slots (10 phút) ở cận trên là khoảng thời gian lý tưởng để giao dịch được các Staking Pools đóng vào block trước khi giao dịch hết hạn.</p>
 
-| Hành động | Điều kiện On-chain trong Validator | Thiết lập `invalidBefore` | Thiết lập `invalidHereafter` |
-| :--- | :--- | :--- | :--- |
-| `startAuction` | Không kiểm tra thời gian | Không cần đặt | `currentSlot + 600` |
-| `bid` | `interval.is_entirely_before(range, deadline)` | Không cần đặt | `Math.min(deadlineSlot - 2, currentSlot + 600)` |
-| `update` | `interval.is_entirely_before(range, deadline)` | Không cần đặt | `Math.min(deadlineSlot - 2, currentSlot + 600)` |
-| `cancel` | Không ràng buộc deadline | Không cần đặt | `currentSlot + 600` |
-| `close` | `interval.is_entirely_after(range, deadline)` | `deadlineSlot + 1` (**Bắt buộc**) | `currentSlot + 600` (Buffer 10 phút) |
+<hr />
 
-Hàm `posixToSlot()` sử dụng thông số chính thức của mạng Cardano (trên Preprod: `zeroTime = 1654041600000`, `slotLength = 1000`). Buffer 600 slots (10 phút) ở cận trên là khoảng thời gian lý tưởng để giao dịch được các Staking Pools đóng vào block trước khi giao dịch hết hạn.
+<h2 id="phan-8">8. Phân Tích Chi Tiết Bộ 6 Kịch Bản Kiểm Thử Off-Chain (<code>lib/test_auction.ts</code>)</h2>
+<p>File <code>frontend_app/lib/test_auction.ts</code> cung cấp bộ kiểm thử độc lập mô phỏng dựng toàn bộ các loại giao dịch mà không cần kết nối ví thật:</p>
+<pre><code>cd frontend_app
+npx tsx lib/test_auction.ts</code></pre>
 
----
+<h4>Danh sách 6 kịch bản kiểm thử thực tế</h4>
+<ul>
+<li><strong>SCENARIO 1</strong> (<code>testStartAuctionScenario</code>): Tạo và kiểm tra cấu trúc Plutus Inline Datum 6 trường (với <code>highest_bid</code> khởi tạo ở constructor <code>1</code> — <code>None</code>).</li>
+<li><strong>SCENARIO 2</strong> (<code>testStartAuctionTxBuilding</code>): Dựng hoàn chỉnh mã hex giao dịch mở sàn (<code>startAuction</code>).</li>
+<li><strong>SCENARIO 3</strong> (<code>testUpdateTxBuilding</code>): Dựng mã hex sửa giá sàn (<code>update</code>), kiểm tra bảo toàn NFT trong Continuing Output.</li>
+<li><strong>SCENARIO 4</strong> (<code>testCancelTxBuilding</code>): Dựng mã hex hủy phiên (<code>cancel</code>), hoàn trả 100% tài sản về ví Seller.</li>
+<li><strong>SCENARIO 5</strong> (<code>testBidTxBuilding</code>): Dựng mã hex đặt giá mới (<code>bid</code>), kiểm tra output hoàn cọc min-ADA cho Seller / Atomic Refund cho bidder cũ.</li>
+<li><strong>SCENARIO 6</strong> (<code>testCloseTxBuilding</code>): Dựng mã hex chốt phiên (<code>close</code>) sau deadline, phân phối NFT cho Winner và ADA cho Seller.</li>
+</ul>
 
-## 8. Phân Tích Chi Tiết Bộ 6 Kịch Bản Kiểm Thử Off-Chain (`lib/test_auction.ts`)
+<hr />
 
-File [`frontend_app/lib/test_auction.ts`](file:///media/nvhieu/Data/git/AI_code/3.Aiken-Course-2026/11.Auction/frontend_app/lib/test_auction.ts) cung cấp bộ kiểm thử độc lập mô phỏng dựng toàn bộ các loại giao dịch.
+<h2 id="phan-9">9. Tích Hợp Giao Diện Web3 DApp Next.js 16 App Router (<code>app/page.tsx</code>)</h2>
+<p>File <code>frontend_app/app/page.tsx</code> là điểm tiếp xúc trực tiếp giữa người dùng và blockchain. Giao diện sử dụng hook <code>useWallet()</code> từ <code>@meshsdk/react</code>, tải danh sách phiên đấu giá khi mở trang qua <code>fetchAuctionItems()</code> và khởi tạo <code>AuctionContract</code> qua hàm <code>buildAuctionContract()</code>:</p>
+<pre><code>const { wallet, connected, connect } = useWallet();
 
-```bash
-cd frontend_app
-npx tsx lib/test_auction.ts
-```
-
-### Kết quả chạy kiểm thử thực tế:
-- ✅ **SCENARIO 1**: `testStartAuctionScenario` & `testStartAuctionTxBuilding`: Tạo Datum 6 trường chuẩn xác và dựng mã hex mở sàn (Kích thước: 8,380 bytes).
-- ✅ **SCENARIO 2**: `testUpdateTxBuilding`: Dựng mã hex sửa giá sàn, kiểm tra bảo toàn NFT (Kích thước: 8,604 bytes).
-- ✅ **SCENARIO 3**: `testCancelTxBuilding`: Dựng mã hex hủy phiên trước deadline, hoàn trả 100% tài sản cho Seller (Kích thước: 8,286 bytes).
-- ✅ **SCENARIO 4**: `testCancelAfterDeadlineScenario`: Dựng mã hex hủy phiên sau deadline khi không có ai bid (Kích thước: 8,286 bytes).
-- ✅ **SCENARIO 5**: `testBidTxBuilding`: Dựng mã hex đặt giá mới, kiểm tra output hoàn cọc cho Seller (Kích thước: 9,666 bytes).
-- ✅ **SCENARIO 6**: `testCloseWithWinner`: Dựng mã hex chốt phiên phân phối cho Winner và Seller (Kích thước: 9,010 bytes).
-
----
-
-## 9. Tích Hợp Giao Diện Web3 DApp Next.js 16 App Router (`app/page.tsx`)
-
-File [`frontend_app/app/page.tsx`](file:///media/nvhieu/Data/git/AI_code/3.Aiken-Course-2026/11.Auction/frontend_app/app/page.tsx) là điểm tiếp xúc trực tiếp giữa người dùng và blockchain:
-
-```typescript
-// Trích đoạn tích hợp Hook MeshJS trong page.tsx
-const { connected, wallet } = useWallet();
-
-// Khởi tạo instance hợp đồng khi ví đã kết nối
-const contract = useMemo(() => {
-  if (!wallet) return null;
-  return new AuctionContract({
-    fetcher: provider,
-    submitter: provider,
-    wallet: wallet,
-  });
-}, [wallet]);
-
-// Reactive Polling: Tự động cập nhật danh sách phiên đấu giá mỗi 10 giây
-useEffect(() => {
-  loadAuctions();
-  const timer = setInterval(loadAuctions, 10000);
-  return () => clearInterval(timer);
+useEffect(() =&gt; {
+  fetchAuctionItems();
 }, []);
-```
 
-**Tính năng giao diện:**
-- Sử dụng component `<CardanoWallet />` từ `@meshsdk/react` hỗ trợ kết nối mọi loại ví CIP-30 phổ biến trên Cardano.
-- Tự động phân quyền tương tác: Seller có nút sửa/hủy khi chưa có ai bid; Bidder có ô nhập giá tự động gợi ý mức giá tối thiểu kế tiếp; nút Chốt Phiên tự động mở khóa khi đồng hồ đếm ngược chạm mốc 0.
+function buildAuctionContract() {
+  const provider = new BlockfrostProvider(BLOCKFROST_KEY);
+  return new AuctionContract({
+    mesh: new MeshTxBuilder({ fetcher: provider, submitter: provider, evaluator: provider }),
+    wallet,
+    fetcher: provider,
+    networkId: 0,
+  });
+}</code></pre>
 
----
+<h4>Tính năng giao diện</h4>
+<ul>
+<li>Sử dụng component <code>&lt;CardanoWallet /&gt;</code> từ <code>@meshsdk/react</code> (kèm hỗ trợ kết nối nhanh ví Eternl) giúp kết nối mọi loại ví CIP-30 phổ biến trên Cardano.</li>
+<li>Tải danh sách UTxO đang khóa tại Script Address qua <code>fetchAuctionItems()</code> khi mở trang, cung cấp nút <strong>Refresh</strong> thủ công và tự động gọi lại <code>setTimeout(fetchAuctionItems, 4000)</code> sau mỗi giao dịch submit thành công.</li>
+<li>Tự động phân quyền tương tác: Seller có nút sửa/hủy khi chưa có ai bid; Bidder có ô nhập giá hiển thị mức hợp lệ tối thiểu tiếp theo; nút Chốt Phiên (Close) chỉ hiển thị khi đã qua deadline và có người thắng cuộc.</li>
+</ul>
 
-## 10. Tổng Kết Toàn Bộ Module 11 & Hướng Dẫn Vận Hành Preprod Testnet
+<hr />
 
-Các bước chạy thử nghiệm thực tế trên mạng Cardano Preprod Testnet:
-1. Đăng ký tài khoản tại `blockfrost.io`, tạo project trên mạng Cardano Preprod và lấy API Key.
-2. Tạo file `.env.local` trong thư mục `frontend_app/`:  
-   `NEXT_PUBLIC_BLOCKFROST_API_KEY=preprodYourApiKeyHere`
-3. Cài đặt tiện ích ví Eternl hoặc Lace trên trình duyệt Chrome, chuyển sang mạng Preprod và nhận tADA miễn phí từ faucet chính thức.
-4. Trong thư mục `frontend_app/`, chạy lệnh:  
-   `npm run dev`  
-   Truy cập `http://localhost:3000`, kết nối ví và tiến hành phiên đấu giá NFT phi tập trung đầu tiên.
+<h2 id="phan-10">10. Bài tập thực hành</h2>
+<p>Trong phần bài tập của bài 2, chúng ta đã bổ sung một số tính năng mới cho hợp đồng. Nhiệm vụ của các bạn trong bài học này là cập nhật off-chain và frontend code để hỗ trợ các tính năng đó:</p>
+<ol>
+<li>Nhận diện phiên đấu giá hợp lệ trong địa chỉ hợp đồng bằng Token định danh.</li>
+<li>Tích hợp cơ chế Phí Sàn khi <code>Cancel</code>/<code>Close</code>: khi <code>Cancel</code>, bắt buộc chuyển phí cố định 1 ADA về địa chỉ nhà phát triển; khi <code>Close</code>, phí được tính bằng 1% giá trúng đấu giá (khấu trừ vào khoản trả cho seller), nhưng không nhỏ hơn 1 ADA để đảm bảo không gặp lỗi min-ADA.</li>
+</ol>
+
+<hr />
+
+<h2 id="phan-11">11. Tổng Kết Toàn Bộ Module 11 &amp; Hướng Dẫn Vận Hành Preprod Testnet</h2>
+<p>Các bước chạy thử nghiệm thực tế trên mạng Cardano Preprod Testnet:</p>
+<ol>
+<li>Đăng ký tài khoản tại <code>blockfrost.io</code>, tạo project trên mạng Cardano Preprod và lấy API Key.</li>
+<li>Tạo file <code>.env.local</code> trong thư mục <code>frontend_app/</code> với nội dung: <code>NEXT_PUBLIC_BLOCKFROST_KEY=preprodYourApiKeyHere</code>.</li>
+<li>Cài đặt tiện ích ví Eternl hoặc Lace trên trình duyệt Chrome, chuyển sang mạng Preprod và nhận tADA miễn phí từ faucet chính thức.</li>
+<li>Trong thư mục <code>frontend_app/</code>, chạy lệnh <code>npm run dev</code>, truy cập <code>http://localhost:3000</code>, kết nối ví và tiến hành phiên đấu giá NFT phi tập trung đầu tiên.</li>
+</ol>
+
+<hr />
+
+<p><strong>Chúc mừng bạn đã hoàn thành trọn vẹn Module 11 — English Auction dApp trên Cardano!</strong> Hẹn gặp lại các bạn ở các module tiếp theo của khóa học.</p>

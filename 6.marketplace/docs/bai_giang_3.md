@@ -251,3 +251,17 @@ cancelListing = async (marketplaceUtxo: UTxO) => {
    - `.txInRedeemerValue(mConStr2([]))`: Truyền Redeemer `Cancel` với Constructor ID = 2.
    - `.requiredSignerHash(sellerPkh)`: Bắt buộc đính kèm chữ ký người bán vào giao dịch.
    - `.changeAddress(walletAddress)`: Ví của Seller. Khi UTxO Script bị giải phóng, tất cả NFT trong UTxO đó sẽ chảy trực tiếp về ví cá nhân của Seller qua `changeAddress`.
+
+---
+
+## 5. Bài Tập Thực Hành
+
+Trong phần bài tập của Bài 6.2, chúng ta đã nâng cấp 2 tính năng mới cho hợp đồng `marketplace.ak`. Nhiệm vụ của các bạn trong bài học này là cập nhật tầng off-chain (`offchain.ts`) và giao diện frontend để hỗ trợ đầy đủ:
+
+1. **Hỗ trợ ngưỡng min-UTxO cho Platform Fee & Royalty**:
+   - Cập nhật logic tính toán output phí sàn và royalty trong hàm `buyAsset` (áp dụng mức sàn tối thiểu 1 ADA khi `rate > 0`).
+   - Hiển thị trước chi tiết phân bổ dòng tiền (Seller / Platform Fee / Royalty) trên giao diện trước khi người mua bấm **BUY NFT**.
+2. **Hỗ trợ tính năng Bán riêng / Whitelist (Private Listing)**:
+   - Cập nhật hàm tạo/giải mã `marketplaceDatum`
+   - Cập nhật các hàm dựng giao dịch liên quan.
+   - Bổ sung phần nhập tùy chọn **Danh sách địa chỉ được phép mua (Whitelist)** trên form niêm yết (`List Asset`), đồng thời chỉ hiển thị nút **BUY NFT** khi danh sách rỗng hoặc ví đang kết nối nằm trong `allowed_buyers`.

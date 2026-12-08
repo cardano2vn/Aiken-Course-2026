@@ -19,8 +19,8 @@ Vì cả hai hành động cùng nằm trong một validator, chúng chia sẻ c
 
 ### 2.1 Tỉ lệ thế chấp tối thiểu (MCR)
 Hệ thống áp dụng tỉ lệ **150%**. 
-Công thức tính số VNDC tối đa có thể mint:
-`max_vndc = (ada_amount * oracle_rate) / 1.5`
+Công thức tính số VNDC tối đa có thể mint::
+`max_mintable = (collateral_lovelace * oracle_rate * 100) / (150 * 1_000_000)`
 
 ### 2.2 Phí phát triển (Dev Fee)
 Để duy trì hệ thống, phí phát triển (0.5% giá trị thế chấp) được thu khi người dùng đóng vị thế hoặc khi vị thế bị thanh lý.
@@ -31,10 +31,11 @@ Công thức tính số VNDC tối đa có thể mint:
 *Lưu ý:* Phí tối thiểu là 1 ADA (min_utxo_lovelace) để đảm bảo đầu ra phí dev luôn hợp lệ trên blockchain.
 
 ### 2.3 Cơ chế Hoàn trả (Owner Refund)
-Trong trường hợp thanh lý (Liquidate), hệ thống ưu tiên tính minh bạch và công bằng:
-- Nếu toàn bộ ADA collateral được chuyển hết cho người thanh lý (Liquidator) thì sẽ gây thiệt hại nặng cho chủ vị thế.
-- **Cơ chế**: Sau khi thanh lý nợ (stablecoin value), trả thưởng cho liquidator (tối đa 2% tổng tài sản thế chấp) và trừ phí dev; nếu số ADA còn dư lớn hơn hoặc bằng 1 ADA, hệ thống **bắt buộc** phải hoàn trả số dư này về cho chủ vị thế cũ (`owner`).
-- Nếu số dư quá nhỏ (< 1 ADA), người thanh lý sẽ nhận luôn phần này để bù đắp chi phí giao dịch.
+Trong trường hợp thanh lý (Liquidate), hệ thống phân phối tài sản thế chấp theo mô hình thác đổ nhằm bảo đảm công bằng và minh bạch:
+- Sau khi khấu trừ phần giá trị tương ứng khoản nợ (`debt_lovelace`), phần tài sản dôi dư (`extra = collateral_lovelace - debt_lovelace`) được ưu tiên phân bổ theo thứ tự:
+  1. **Phí phát triển (Dev Fee):** Trả `nominal_dev_fee = max(1_000_000, collateral_lovelace / 200)` nếu `extra >= nominal_dev_fee`; nếu không đủ, miễn phí dev (`dev_fee = 0`) để ưu tiên khuyến khích giải cứu nợ xấu.
+  2. **Thưởng Liquidator (`reward`):** Chi trả từ phần còn lại sau Dev Fee, tối đa 2% giá trị tài sản thế chấp (`collateral_lovelace * 2 / 100`).
+  3. **Hoàn trả Chủ vị thế (`owner_refund`):** Phần dư cuối cùng nếu đạt ngưỡng `>= 1 ADA` (`1_000_000` lovelace) thì **bắt buộc** phải tạo output hoàn trả về cho chủ vị thế cũ (`owner`). Nếu số dư quá nhỏ (`< 1 ADA`), `owner_refund = 0` và phần lẻ này được dồn cho người thanh lý để tránh vi phạm Min UTxO.
 
 ## 3. Cấu trúc Dữ liệu On-chain
 
@@ -79,7 +80,7 @@ sequenceDiagram
     OC->>User: Yêu cầu ký
     User->>BC: Ký và gửi giao dịch
     BC->>AK: Gọi Mint handler nhánh Mint
-    Note over AK: KIỂM TRA:<br/>Mint VNDC > 0 & 1 PositionToken,<br/>CR >= 150%, ADA >= 10,<br/>Collateral Output hợp lệ,<br/>Chủ vị thế đã ký
+    Note over AK: KIỂM TRA:<br/>Chỉ mint đúng 2 loại token (VNDC & PositionToken),<br/>Mint VNDC > 0 & 1 PositionToken,<br/>CR >= 150%, ADA >= 10,<br/>Output sạch (has_nft_strict) & giữ Stake Key owner,<br/>Chủ vị thế đã ký
 ```
 
 ### 4.2 Giải chấp (BURN)
@@ -133,7 +134,6 @@ sequenceDiagram
     participant OC as Off-chain
     participant BC as Blockchain (Blockfrost)
 
-    WC->>OC: Cung cấp danh sách toàn bộ used addresses của ví đang kết nối
     OC->>BC: Truy vấn toàn bộ UTxO tại Script Address
     BC-->>OC: Danh sách UTxO thô
     OC->>OC: Lọc các UTxO hợp lệ <br/>(chứa đúng 1 PositionToken của Policy)
@@ -146,8 +146,10 @@ sequenceDiagram
 
 ## 5. Các quyết định thiết kế quan trọng
 
-### 5.1 Hỗ trợ ví Multi-address
-Các loại ví HD (Hierarchical Deterministic) hoạt động ở chế độ multi-address có thể tạo ra nhiều địa chỉ con khác nhau, khiến cho địa chỉ ví có thể thay đổi sau mỗi lần tương tác với hệ thống. Mỗi khi kết nối ví, hệ thống sẽ quét toàn bộ danh sách địa chỉ đã được sử dụng (`getUsedAddresses`) thay vì chỉ sử dụng địa `changeAddress` trong ví. Sau đó danh sách này sẽ được sử dụng để lọc ra các vị thế thuộc sở hữu của ví đang kết nối.
+### 5.1 Nhận diện Chủ sở hữu qua Stake Key Hash & Truy vấn theo PositionToken
+Vì hệ thống sử dụng Franken Address (mỗi chủ vị thế có phần `stake_credential` khác nhau tạo thành các Script Address khác nhau), nên Off-chain không quét theo một Script Address cố định và không dùng `getUsedAddresses()` để đối chiếu địa chỉ tuyệt đối. Thay vào đó:
+- **Truy vấn vị thế (`getAllPositions`):** Quét trực tiếp tất cả các UTxO đang nắm giữ **State Thread Token (`PositionToken`)** thông qua API `/assets/{positionTokenUnit}/utxos`, sau đó lọc lại đúng UTxO có `payment_credential` khớp với Script Hash của `stablecoin.ak`.
+- **Nhận diện vị thế của ví đang kết nối:** `WalletContext` trích xuất mảng `stakeKeyHashes` từ ví CIP-30 đang kết nối để so khớp với phần Stake Key trong `ownerAddress` của từng vị thế, giúp hỗ trợ chính xác cả ví đơn địa chỉ lẫn ví HD Multi-address.
 
 ### 5.2 Sử dụng Reference Scripts
 Reference Scripts được sử dụng để giảm kích thước giao dịch.
@@ -213,13 +215,15 @@ Mint Handler có 3 nhánh, mỗi nhánh chịu trách nhiệm một loại nghi�
 #### Nhánh `Mint` - Đúc Stablecoin, mở vị thế thế chấp
 | Kiểm tra | Mô tả |
 |----------|-------|
+| `dict.size(assets.tokens(mint, policy_id)) == 2` | Chỉ được phép mint/burn đúng 2 loại token (`VNDC` và `PositionToken`) dưới Policy ID của hợp đồng |
 | `stablecoin_minted > 0` | Phải đúc (dương), không được burn |
 | `stablecoin_amount == stablecoin_minted` | Số VNDC trong Datum phải khớp với lượng đúc thực tế |
 | `max_mintable(...) >= stablecoin_minted` | CR tại thời điểm mint phải >= 150% |
 | `position_token_minted == 1` | Đúc đúng 1 PositionToken định danh vị thế |
 | `collateral_lovelace >= 10 ADA` | Lượng ADA thế chấp tối thiểu đạt 10 ADA |
-| Output về Script sạch | Đúng 1 Output chứa 1 PositionToken (`has_nft_strict`) & Datum hợp lệ |
-| `key_signed(owner)` | Chủ vị thế phải ký (địa chỉ ví được lưu trong Datum) |
+| `has_nft_strict` trên Output | Đúng 1 Output gửi về Script sạch (chỉ chứa ADA + đúng 1 `PositionToken`) & Datum hợp lệ |
+| `position_output.address.stake_credential == owner.stake_credential` | Giữ nguyên Stake Credential của chủ vị thế (Franken Address CIP-19) |
+| `key_signed(extra_signatories, address_payment_key(owner))` | Chủ vị thế phải ký giao dịch |
 
 *Tham chiếu đến Spend Handler*: Giao dịch Mint **không** kích hoạt Spend Handler (không tiêu thụ UTxO script nào), chỉ Mint Handler hoạt động một mình.
 

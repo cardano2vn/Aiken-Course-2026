@@ -93,7 +93,7 @@ Truy cập tab **Oracle Admin** (hoặc đường dẫn `http://localhost:3000/a
 3. **Đóng Hệ thống Vĩnh viễn (Delete Oracle / Protocol Sunset)**:
    - Nhấn nút **Xóa Oracle** màu đỏ tại góc trên bên phải thẻ Oracle.
    - Trên modal cảnh báo hiện ra, nhấn **Xác nhận Xóa** và ký giao dịch bằng ví Admin để đóng Oracle UTxO và đốt Oracle NFT.
-   - *(Lưu ý: Sau thao tác này, chức năng Mint và Thanh lý sẽ bị vô hiệu hóa vĩnh viễn; người dùng chỉ còn có thể thực hiện Burn để rút trả nợ và rút tài sản thế chấp về ví).*
+   - *(Lưu ý: Sau thao tác này, chức năng Mint và Thanh lý sẽ bị vô hiệu hóa vĩnh viễn; người dùng chỉ còn có thể thực hiện Burn để trả nợ và rút tài sản thế chấp về ví).*
 
 ---
 

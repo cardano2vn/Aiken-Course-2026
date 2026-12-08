@@ -19,7 +19,8 @@
    - [4.1. Chi tiết Các Hàm Helper & Handler trong UI](#41-chi-tiết-các-hàm-helper--handler-trong-ui)
    - [4.2. Quản lý Số lượng & Quy đổi Đơn vị Lovelace](#42-quản-lý-số-lượng--quy-đổi-đơn-vị-lovelace)
    - [4.3. Quản lý Marketplace & Phân Quyền Nút Cancel theo Ví](#43-quản-lý-marketplace--phân-quyền-nút-cancel-theo-ví)
-5. [Checklist Triển khai Production & Tổng kết Module 3](#5-checklist-triển-khai-production--tổng-kết-module-3)
+5. [Bài Tập Thực Hành Off-Chain & Frontend](#5-bài-tập-thực-hành-off-chain--frontend)
+6. [Tổng kết Module 3](#6-tổng-kết-module-3)
 
 ---
 
@@ -387,15 +388,26 @@ const parsedSwaps = utxos.map((utxo) => {
 
 ---
 
-## 5. Checklist Triển khai Production & Tổng kết Module 3
+## 5. Bài Tập Thực Hành Off-Chain & Frontend
 
-### Checklist kiểm tra dApp trước khi lên Mainnet:
-- [x] **Chuẩn hóa Datum Constructor:** Đảm bảo `conStr0` Off-chain khớp 100% với `SwapDatum` On-chain.
-- [x] **Đúng Ví & Số lượng Thanh toán:** Kiểm tra kĩ Output `.txOut(initiatorAddress, initiatorToReceive)` trong `acceptSwap`.
-- [x] **Yêu cầu Chữ ký Creator:** Luôn đính kèm `.requiredSignerHash(...)` trong `cancelSwap`.
-- [x] **Xử lý Collateral:** Đảm bảo hàm `getWalletCollateral` hoạt động mượt mà với các ví Cardano CIP-30.
-- [x] **Chuyển đổi Đơn vị:** Đảm bảo nhân/chia $1,000,000$ đối với Lovelace/ADA.
-- [x] **Phân quyền UI:** Khóa nút Cancel đối với những người dùng không phải là chủ nhân tạo lệnh (`isOwner`).
+Nối tiếp 2 bài tập nâng cấp Smart Contract ở Bài giảng 2, bạn hãy cập nhật tầng Off-chain (`lib/offchain.ts`) và giao diện Frontend (`app/page.tsx`) để hoàn thiện dApp:
 
-### Tổng kết Module 3:
+### 📝 Bài Tập 1: Tích Hợp Phí Nền Tảng (Parameterized Validator)
+**Yêu cầu:**
+1. Biên dịch lại `plutus.json` sau khi nâng cấp ở Bài 2 và cập nhật `MeshSwapContract` (`lib/offchain.ts`) để nạp đúng tham số cấu hình (`fee_address`, `fee_amount`) cho Parameterized Validator.
+2. Cập nhật hàm `acceptSwap` để bổ sung output thanh toán phí nền tảng khi khớp lệnh.
+3. Trên giao diện, hiển thị rõ mức phí nền tảng cho người mua trước khi bấm nút **SWAP**.
+
+### 📝 Bài Tập 2: Tích Hợp Mốc Thời Gian Hết Hạn (Swap Deadline)
+**Yêu cầu:**
+1. Cập nhật cấu trúc tạo/giải mã `SwapDatum` trong `lib/offchain.ts` để lưu trữ và đọc trường `deadline: Option<POSIXTime>`.
+2. Cập nhật `acceptSwap`: thiết lập cận trên thời gian hiệu lực giao dịch (`invalidHereafter`) nằm trước `deadline` khi lệnh có đặt hạn chót.
+3. Trên giao diện:
+   - Bổ sung ô chọn thời hạn (`deadline`) tùy chọn khi tạo lệnh Swap (có thể để trống cho lệnh không hết hạn).
+   - Hiển thị trạng thái **Không giới hạn / Còn hạn / Đã hết hạn** trên từng lệnh; khóa nút **SWAP** khi lệnh quá hạn nhưng vẫn cho phép chủ lệnh bấm **CANCEL**.
+
+---
+
+
+## 6. Tổng kết Module 3:
 Chúc mừng các bạn đã hoàn thành bài giảng 3 và khép lại **Module 3: Atomic Swap Smart Contract**! Qua 3 bài giảng, bạn đã nắm trọn vẹn tư tưởng Atomic Swap, phân tích 3 trụ cột an toàn chống lỗ hổng Double Satisfaction On-chain, làm chủ MeshJS SDK dựng giao dịch Off-chain và xây dựng một giao diện Web3 hoàn chỉnh với Next.js.

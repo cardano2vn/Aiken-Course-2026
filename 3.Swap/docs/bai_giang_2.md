@@ -11,7 +11,7 @@
 3. [Phân tích Chi tiết Validator `swap`](#3-phân-tích-chi-tiết-validator-swap)
    - [3.1. Nhánh Swap (Khớp Lệnh) - 3 Điều Kiện Mấu Chốt](#31-nhánh-swap-khớp-lệnh---3-điều-kiện-mấu-chốt)
    - [3.2. Nhánh Cancel (Hủy Lệnh) - Xác Thực Chữ Ký](#32-nhánh-cancel-hủy-lệnh---xác-thực-chữ-ký)
-4. [Hướng dẫn Viết Unit Test Chuyên sâu với Mocktail](#4-hướng-dẫn-viết-unit-test-chuyên-sâu-với-mocktail)
+4. [Bài Tập Thực Hành & Thử Thách Code On-Chain](#4-bài-tập-thực-hành--thử-thách-code-on-chain)
 5. [Tổng kết Bài học](#5-tổng-kết-bài-học)
 
 ---
@@ -171,69 +171,27 @@ Cancel -> {
 
 ## 4. Bài Tập Thực Hành & Thử Thách Code On-Chain
 
-Để củng cố kiến thức đã học trong Bài giảng 2, bạn hãy thực hiện 3 bài tập lập trình mở rộng dưới đây trực tiếp trên mã nguồn Aiken `validators/swap.ak`.
+Để củng cố kiến thức đã học trong Bài giảng 2, bạn hãy thực hiện 2 bài tập lập trình mở rộng dưới đây trực tiếp trên mã nguồn Aiken `validators/swap.ak`.
 
 ### 📝 Bài Tập 1: Thêm Phí Nền Tảng (Platform Fee)
-**Mục tiêu:** Mở rộng hợp đồng để thu phí giao dịch cho Nền tảng (Platform) khi lệnh Swap được khớp.
+**Mục tiêu:** Mở rộng hợp đồng để thu phí giao dịch cố định (ví dụ: 2 ADA) cho Nền tảng.
 
-**Đề bài:**
-1. Cập nhật `SwapDatum` để thêm 2 trường:
-   - `fee_address: Address` (Địa chỉ ví nhận phí của Nền tảng).
-   - `fee_amount: Int` (Số lượng Lovelace phí nền tảng, ví dụ: 2,000,000 Lovelace = 2 ADA).
-2. Trong nhánh `Swap` của Validator, viết thêm điều kiện `is_fee_paid`:
-   - Sử dụng `get_all_value_to(tx.outputs, datum.fee_address)` để kiểm tra tổng Lovelace gửi tới ví `fee_address` có $\ge$ `datum.fee_amount` hay không.
-3. Cập nhật điều kiện chi tiêu cuối cùng:
-   `is_only_one_input_from_script && is_token_unlocked && is_proceed_paid && is_fee_paid`
-4. Viết Unit Test `test_swap_with_fee_success` (chạy thành công khi trả đủ phí) và `test_swap_with_fee_fail` (thất bại khi thiếu phí).
-
-<details>
-<summary>💡 Gợi ý Lời Giải (Bài tập 1)</summary>
-
-```aiken
-pub type SwapDatum {
-  SwapDatum {
-    initiator: Address,
-    to_provide: MValue,
-    to_receive: MValue,
-    fee_address: Address,
-    fee_amount: Int,
-  }
-}
-
-// Logic kiểm tra phí trong nhánh Swap:
-let is_fee_paid =
-  get_all_value_to(tx.outputs, datum.fee_address)
-    |> value_geq(from_lovelace(datum.fee_amount))
-```
-</details>
+**Yêu cầu:**
+- Chuyển `validator swap` sang dạng **Parameterized Validator** nhận tham số cấu hình địa chỉ nhận phí và mức phí cố định (bằng Lovelace).
+- Đảm bảo trong nhánh `Swap`, giao dịch chỉ hợp lệ khi địa chỉ nhận phí của nền tảng nhận đủ mức phí quy định.
+- Viết Unit Test kiểm chứng 2 kịch bản: khớp lệnh thành công khi trả đủ phí và bị từ chối khi thiếu phí.
 
 ---
 
-### 📝 Bài Tập 2: Thêm Mốc Thời Gian Hết Hạn (Swap Deadline)
-**Mục tiêu:** Sử dụng `tx.validity_range` để quy định thời hạn hết hạn của lệnh Swap.
+### 📝 Bài Tập 2: Tùy chọn thêm Mốc Thời Gian Hết Hạn (Swap Deadline)
+**Mục tiêu:** Áp dụng kiểm tra khoảng thời gian hiệu lực giao dịch (`tx.validity_range`) để quy định thời hạn cho lệnh Swap.
 
-**Đề bài:**
-1. Thêm trường `deadline: Int` (POSIX Time tính bằng ms) vào `SwapDatum`.
-2. Trong nhánh `Swap`, bổ sung điều kiện `is_before_deadline`:
-   - Kiểm tra xem khoảng thời gian hợp lệ của giao dịch (`tx.validity_range`) có nằm hoàn toàn **TRƯỚC** thời điểm `deadline` hay không.
-   - Hướng dẫn: Dùng hàm kiểm tra khoảng thời gian `must_happen_before` hoặc kiểm tra `upper_bound` của `tx.validity_range`.
-3. Viết 2 Unit Test:
-   - `test_swap_before_deadline`: Giao dịch xảy ra trước deadline $\rightarrow$ PASS.
-   - `test_swap_after_deadline`: Giao dịch xảy ra sau deadline $\rightarrow$ FAIL.
-
-<details>
-<summary>💡 Gợi ý Lời Giải (Bài tập 2)</summary>
-
-```aiken
-use vodka_validity_range.{valid_before}
-
-// Logic kiểm tra trong nhánh Swap:
-let is_before_deadline = valid_before(tx.validity_range, datum.deadline)
-```
-</details>
+**Yêu cầu:**
+- Bổ sung mốc thời gian hết hạn tùy chọn vào `SwapDatum`: `deadline: Option<POSIXTime>`.
+- Trong nhánh `Swap`: nếu là `None` thì cho phép khớp bất cứ lúc nào; nếu là `Some(dl)` thì chỉ cho phép khớp lệnh khi giao dịch diễn ra hoàn toàn **trước** thời điểm `dl`.
+- Viết Unit Test kiểm chứng 3 kịch bản: không đặt deadline (`None` — PASS), khớp lệnh trước deadline (`Some` — PASS) và khớp lệnh sau deadline (`Some` — FAIL).
 
 ---
-
 
 ## 5. Tổng kết Bài học
 
@@ -241,4 +199,4 @@ let is_before_deadline = valid_before(tx.validity_range, datum.deadline)
 2. Sự an toàn của nhánh `Swap` dựa trên **3 trụ cột**: Chống Double Satisfaction (`[_] -> True`), Kiểm tra trả đủ tiền cho Creator (`is_proceed_paid`), và Kiểm tra mở khóa đúng tài sản (`is_token_unlocked`).
 3. Nhánh `Cancel` sử dụng `key_signed` để đảm bảo chỉ chính chủ mới được phép rút tài sản.
 4. Thư viện `mocktail` cho phép viết các bài test kiểm thử cả kịch bản thành công lẫn các kịch bản tấn công nguy hiểm.
-5. Việc hoàn thành 3 bài tập thực hành trên sẽ giúp bạn vững vàng kỹ năng tùy biến Smart Contract theo các yêu cầu thực tế trong dự án Web3!
+5. Việc hoàn thành 2 bài tập thực hành trên sẽ giúp bạn vững vàng kỹ năng tùy biến Smart Contract theo các yêu cầu thực tế trong dự án Web3!

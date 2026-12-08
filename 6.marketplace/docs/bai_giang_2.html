@@ -510,6 +510,26 @@ value_geq(get_all_value_to(tx.outputs, datum.seller), from_lovelace(seller_amoun
       OffChain->>Validator: Chi tiêu UTxO Script (Buy Redeemer)
       Validator->>Validator: Phân tách 3 dòng tiền trên tx.outputs
     </div>
+
+    <hr>
+    <h2>5. Bài Tập Thực Hành</h2>
+    <div class="analysis-box">
+      <ol>
+        <li><strong>Xử lý ngưỡng min-UTxO cho <code>platform_fee_amount</code> và <code>royalty_amount</code> ở nhánh <code>Buy</code>:</strong>
+          <ul>
+            <li>Hiện tại nếu giá bán nhỏ (ví dụ 20 ADA, phí 2% = 0.4 ADA) thì output gửi phí về <code>owner</code>/<code>creator</code> sẽ vi phạm ngưỡng min-UTxO (~1 ADA) của Cardano.</li>
+            <li>Hãy nâng cấp công thức tính phí: áp dụng mức sàn tối thiểu <strong>1 ADA</strong> nếu phí tính toán ra nhỏ hơn 1 ADA, đảm bảo phần tiền còn lại trả cho Seller vẫn hợp lệ, và viết unit test kiểm chứng trong <code>validators/tests/</code>.</li>
+          </ul>
+        </li>
+        <li><strong>Bổ sung tính năng Bán riêng / Whitelist (Private Listing):</strong>
+          <ul>
+            <li>Thêm trường <code>allowed_buyers: List&lt;Address&gt;</code> vào <code>MarketplaceDatum</code>.</li>
+            <li>Trong nhánh <code>Buy</code>: nếu <code>datum.allowed_buyers</code> là rỗng (<code>[]</code>), bất kỳ ai cũng có thể mua như bình thường; ngược lại, chỉ cho phép giao dịch thành công khi có chữ ký hợp lệ của <strong>một địa chỉ</strong> trong danh sách <code>allowed_buyers</code>. Viết unit test cho cả 3 trường hợp: danh sách rỗng (mở bán công khai), người mua thuộc whitelist (PASS) và người mua ngoài whitelist (REJECT).</li>
+            <li>Cho phép trường này được cập nhật khi <code>Update</code>.</li>
+          </ul>
+        </li>
+      </ol>
+    </div>
   </div>
   <script>hljs.highlightAll();</script>
 </body>

@@ -38,7 +38,7 @@ Phương pháp phân tích mã nguồn bao gồm:
 
 ## 2. Cấu trúc Thư mục & Phân tích Chi tiết Các Thư viện Imports
 
-Mã nguồn hợp đồng on-chain nằm tại đường dẫn [`validators/auction.ak`](file:///media/nvhieu/Data/git/AI_code/3.Aiken-Course-2026/11.Auction/validators/auction.ak). Toàn bộ bài test nằm tại [`validators/tests/auction.ak`](file:///media/nvhieu/Data/git/AI_code/3.Aiken-Course-2026/11.Auction/validators/tests/auction.ak).
+Mã nguồn hợp đồng on-chain nằm tại đường dẫn [`validators/auction.ak`](../validators/auction.ak). Toàn bộ bài test nằm tại [`validators/tests/auction.ak`](../validators/tests/auction.ak).
 
 ### Đoạn mã Imports (Dòng 1 đến dòng 9):
 
@@ -76,11 +76,10 @@ Mã nguồn hợp đồng on-chain nằm tại đường dẫn [`validators/auct
 ### 3.1. Kiểu thời gian `POSIXTime` & Cấu trúc `BidState`
 
 ```aiken
-11 pub type POSIXTime =
-12   Int
+11 pub type POSIXTime = Int
 
-14 pub type MValue =
-15   Pairs<PolicyId, Pairs<AssetName, Int>>
+16 pub type MValue =
+17   Pairs<PolicyId, Pairs<AssetName, Int>>
 
 22 pub type BidState {
 23   BidState {
@@ -91,7 +90,7 @@ Mã nguồn hợp đồng on-chain nằm tại đường dẫn [`validators/auct
 ```
 
 - **Dòng 11 (`POSIXTime`)**: Định nghĩa kiểu số nguyên `Int` thể hiện số mili-giây kể từ mốc kỷ nguyên Unix Epoch (00:00:00 UTC ngày 01/01/1970).
-- **Dòng 14-15 (`MValue`)**: Biểu diễn tài sản đa đơn vị (Multi-Asset Value). Nó là một danh sách các cặp khóa-giá trị: mỗi `PolicyId` đi kèm với danh sách các cặp `(AssetName, Số lượng)`. Đối với một NFT độc bản, số lượng luôn luôn là `1`.
+- **Dòng 16-17 (`MValue`)**: Biểu diễn tài sản đa đơn vị (Multi-Asset Value). Nó là một danh sách các cặp khóa-giá trị: mỗi `PolicyId` đi kèm với danh sách các cặp `(AssetName, Số lượng)`. Đối với một NFT độc bản, số lượng luôn luôn là `1`.
 - **Dòng 22-27 (`BidState`)**: Lưu thông tin của lượt trả giá cao nhất gồm 2 trường:
   1. `bidder: Address`: Địa chỉ người trả giá. Kiểu `Address` hoàn chỉnh được sử dụng thay vì chỉ `ByteArray` (PubKeyHash) để hỗ trợ đầy đủ ví có Stake Credential hoặc Script Address của dApp khác (như ví thông minh đa chữ ký hoặc hợp đồng ủy thác).
   2. `amount: Int`: Số tiền Lovelace tương ứng mà người này đã nạp vào sàn.
@@ -257,45 +256,50 @@ Redeemer thể hiện mục đích (ý định) của giao dịch khi chi tiêu 
 ### 4.3. Nhánh 2: `Update` — Cập nhật giá khởi điểm & Bảo toàn NFT
 
 ```aiken
-142      Update { new_price } -> {
-143        expect Some(own_input) = find_input(tx.inputs, input)
-144        let own_address = own_input.output.address
-145
-146        // a. Bắt buộc có chữ ký của Seller
-147        expect Some(seller_pkh) = address_pub_key(datum.seller)
-148        let is_signed_by_seller = key_signed(tx.extra_signatories, seller_pkh)
-149
-150        // b. Chỉ được cập nhật khi CHƯA có ai đặt giá
-151        let is_no_bid_yet = datum.highest_bid == None
-152
-153        // c. Phải cập nhật TRƯỚC deadline
+140      Update { new_price } -> {
+141        expect Some(own_input) = find_input(tx.inputs, input)
+142        let own_address = own_input.output.address
+143
+144        // a. Chống Double Satisfaction
+145        let is_only_one_input_from_script =
+146          when inputs_at(tx.inputs, own_address) is {
+147            [_] -> True
+148            _ -> False
+149          }
+150
+151        expect Some(seller_pkh) = address_pub_key(datum.seller)
+152        let is_signed_by_seller = key_signed(tx.extra_signatories, seller_pkh)
+153
 154        let is_before_deadline =
 155          interval.is_entirely_before(tx.validity_range, datum.deadline)
 156
-157        // d. Đảm bảo có duy nhất 1 continuing output tại script
-158        expect [continuing_output] =
-159          list.filter(tx.outputs, fn(out) { out.address == own_address })
-160
-161        expect InlineDatum(raw_datum) = continuing_output.datum
-162        expect output_datum: AuctionDatum = raw_datum
+157        // Chỉ được update khi chưa có ai đặt giá
+158        let is_no_bids_yet = datum.highest_bid == None
+159
+160        // Duy nhất 1 continuing output gửi lại Script
+161        expect [continuing_output] =
+162          list.filter(tx.outputs, fn(out) { out.address == own_address })
 163
-164        // e. Datum mới cập nhật min_bid = new_price, các trường khác giữ nguyên
-165        let is_datum_updated_correctly =
-166          output_datum.seller == datum.seller && output_datum.deadline == datum.deadline && output_datum.min_bid == new_price && output_datum.min_increment == datum.min_increment && output_datum.nft == datum.nft && output_datum.highest_bid == None
-167
-168        // f. BẢO TOÀN TÀI SẢN: Output mới phải chứa đúng NFT đang đấu giá
-169        let expected_script_value = from_asset_list(datum.nft)
-170        let is_asset_preserved =
-171          value_geq(continuing_output.value, expected_script_value)
-172
-173        is_signed_by_seller && is_no_bid_yet && is_before_deadline && is_datum_updated_correctly && is_asset_preserved
-174      }
+164        expect InlineDatum(raw_datum) = continuing_output.datum
+165        expect output_datum: AuctionDatum = raw_datum
+166
+167        let is_datum_updated_correctly =
+168          output_datum.seller == datum.seller && output_datum.deadline == datum.deadline && output_datum.min_bid == new_price && output_datum.min_increment == datum.min_increment && output_datum.nft == datum.nft && output_datum.highest_bid == None
+169
+170        // Bảo toàn tài sản: continuing_output phải chứa NFT
+171        let is_asset_preserved =
+172          value_geq(continuing_output.value, from_asset_list(datum.nft))
+173
+174        is_only_one_input_from_script && is_signed_by_seller && is_before_deadline && is_no_bids_yet && is_datum_updated_correctly && is_asset_preserved
+175      }
 ```
 
-- **Dòng 147-148**: Bắt buộc phải có chữ ký của người bán thông qua `key_signed`.
-- **Dòng 151 (`is_no_bid_yet`)**: Chỉ cho phép sửa giá khi chưa có ai đặt giá (`highest_bid == None`). Một khi đã có người đặt giá, người bán không được phép thay đổi luật chơi.
-- **Dòng 154-155**: Phải thực hiện trước deadline.
-- **Dòng 168-171 (`is_asset_preserved`)**: Output tiếp nối bắt buộc phải chứa trọn vẹn tài sản NFT ban đầu, ngăn chặn kịch bản người bán cố tình rút trộm NFT ra khỏi script trong lúc cập nhật giá sàn.
+- **Dòng 144-149 (Chống Double Satisfaction)**: Bắt buộc chỉ tiêu thụ duy nhất 1 UTxO từ địa chỉ script trong transaction.
+- **Dòng 151-152**: Bắt buộc phải có chữ ký của người bán thông qua `key_signed`.
+- **Dòng 154-155**: Phải thực hiện trước deadline (`is_entirely_before`).
+- **Dòng 158 (`is_no_bids_yet`)**: Chỉ cho phép sửa giá khi chưa có ai đặt giá (`highest_bid == None`). Một khi đã có người đặt giá, người bán không được phép thay đổi luật chơi.
+- **Dòng 161-162**: Sử dụng `list.filter` kết hợp `expect [continuing_output]` đảm bảo duy nhất 1 output tiếp nối gửi về Script.
+- **Dòng 170-172 (`is_asset_preserved`)**: Output tiếp nối bắt buộc phải chứa trọn vẹn tài sản NFT ban đầu, ngăn chặn kịch bản người bán cố tình rút trộm NFT ra khỏi script trong lúc cập nhật giá sàn.
 
 ---
 
@@ -304,29 +308,30 @@ Redeemer thể hiện mục đích (ý định) của giao dịch khi chi tiêu 
 ```aiken
 180      Cancel -> {
 181        expect Some(own_input) = find_input(tx.inputs, input)
-182
-183        // a. Bắt buộc có chữ ký của Seller
-184        expect Some(seller_pkh) = address_pub_key(datum.seller)
-185        let is_signed_by_seller = key_signed(tx.extra_signatories, seller_pkh)
-186
-187        // b. Chỉ được hủy khi CHƯA có ai tham gia đấu giá
-188        let is_no_bid_yet = datum.highest_bid == None
-189
-190        // c. Hoàn trả lại toàn bộ tài sản trong UTxO (bao gồm NFT và tiền cọc min-ADA) về ví Seller
-191        let is_seller_refunded =
-192          get_all_value_to(tx.outputs, datum.seller)
-193            |> value_geq(own_input.output.value)
-194
-195        // Lưu ý: Không kiểm tra deadline -> Seller có thể hủy trước hoặc sau deadline nếu không có ai bid
-196        is_signed_by_seller && is_no_bid_yet && is_seller_refunded
-197      }
+182        let own_address = own_input.output.address
+183
+184        // a. Chống Double Satisfaction
+185        let is_only_one_input_from_script =
+186          when inputs_at(tx.inputs, own_address) is {
+187            [_] -> True
+188            _ -> False
+189          }
+190
+191        expect Some(seller_pkh) = address_pub_key(datum.seller)
+192        let is_signed_by_seller = key_signed(tx.extra_signatories, seller_pkh)
+193
+194        // Chỉ được hủy khi chưa có ai đặt giá (trước hay sau deadline đều được)
+195        let is_no_bids_yet = datum.highest_bid == None
+196
+197        is_only_one_input_from_script && is_signed_by_seller && is_no_bids_yet
+198      }
 ```
 
-Hành động `Cancel` được thiết kế giải quyết triệt để trường hợp phiên đấu giá không có ai tham gia:
-1. Chỉ người bán mới có quyền hủy giao dịch (`is_signed_by_seller`).
-2. Phiên đấu giá phải chưa từng có ai đặt giá (`highest_bid == None`).
-3. Toàn bộ giá trị trong UTxO (`own_input.output.value`), bao gồm cả NFT lẫn từng Lovelace tiền cọc ban đầu, bắt buộc phải trả lại đầy đủ 100% về ví của người bán.
-4. **Không ràng buộc deadline**: Người bán có thể rút tài sản về bất kỳ lúc nào (trước hoặc sau khi deadline kết thúc), loại bỏ nguy cơ bị kẻ lạ chiếm dụng min-ADA.
+Hành động `Cancel` được thiết kế gọn nhẹ và giải quyết triệt để trường hợp phiên đấu giá không có ai tham gia:
+1. **Chống Double Satisfaction**: Ép buộc chỉ tiêu thụ duy nhất 1 UTxO của script (`is_only_one_input_from_script`).
+2. **Chữ ký chính chủ**: Chỉ người bán mới có quyền hủy giao dịch (`is_signed_by_seller`). Vì chưa có ai đặt giá nên toàn bộ tài sản trong UTxO (NFT + tiền cọc min-ADA) đều thuộc về Seller, do đó khi Seller tự ký giao dịch, họ toàn quyền rút toàn bộ tài sản về địa chỉ mong muốn mà không cần ràng buộc output trên on-chain, giúp tiết kiệm Execution Units.
+3. **Chưa có lượt đặt giá**: Phiên đấu giá phải chưa từng có ai đặt giá (`highest_bid == None`).
+4. **Không ràng buộc deadline**: Người bán có thể hủy và rút tài sản về bất kỳ lúc nào (trước hoặc sau khi deadline kết thúc), loại bỏ nguy cơ bị kẻ lạ chiếm dụng min-ADA.
 
 ---
 
@@ -335,37 +340,47 @@ Hành động `Cancel` được thiết kế giải quyết triệt để trư�
 ```aiken
 203      Close -> {
 204        expect Some(own_input) = find_input(tx.inputs, input)
-205
-206        // a. Kiểm tra thời gian: Bắt buộc giao dịch phải diễn ra trọn vẹn SAU deadline
-207        let is_after_deadline =
-208          interval.is_entirely_after(tx.validity_range, datum.deadline)
-209
-210        // b. Bắt buộc phiên đấu giá PHẢI CÓ người đặt giá thắng cuộc
-211        when datum.highest_bid is {
-212          Some(highest_bid) -> {
-213            // c. Chuyển toàn bộ số tiền thắng đấu giá về cho Seller
-214            let is_seller_paid =
-215              get_all_value_to(tx.outputs, datum.seller)
-216                |> value_geq(from_lovelace(highest_bid.amount))
+205        let own_address = own_input.output.address
+206
+207        // a. Chống Double Satisfaction: Chỉ tiêu thụ duy nhất 1 UTxO từ hợp đồng này trong TX
+208        let is_only_one_input_from_script =
+209          when inputs_at(tx.inputs, own_address) is {
+210            [_] -> True
+211            _ -> False
+212          }
+213
+214        // b. Thời gian: Giao dịch phải diễn ra TRỌN VẸN SAU deadline
+215        let is_after_deadline =
+216          interval.is_entirely_after(tx.validity_range, datum.deadline)
 217
-218            // d. Chuyển NFT đấu giá cho người thắng cuộc (kèm min-UTxO ADA theo quy chuẩn sổ cái)
-219            let is_winner_received_nft =
-220              get_all_value_to(tx.outputs, highest_bid.bidder)
-221                |> value_geq(from_asset_list(datum.nft))
-222
-223            is_after_deadline && is_seller_paid && is_winner_received_nft
-224          }
-225          // Nếu không có ai đặt giá, nhánh Close bị vô hiệu hóa (bắt buộc dùng Cancel để rút tài sản)
-226          None -> False
-227        }
-228      }
+218        // c. Phân bổ tài sản: Bắt buộc phải có người thắng cuộc.
+219        //    (Nếu không ai bid, Seller phải dùng nhánh Cancel để thu hồi tài sản, ngăn kẻ lạ bòn rút min-ADA)
+220        let is_asset_distributed =
+221          when datum.highest_bid is {
+222            None -> False
+223            Some(winner_state) -> {
+224              let is_nft_sent_to_winner =
+225                get_all_value_to(tx.outputs, winner_state.bidder)
+226                  |> value_geq(from_asset_list(datum.nft))
+227
+228              let is_ada_sent_to_seller =
+229                get_all_value_to(tx.outputs, datum.seller)
+230                  |> value_geq(from_lovelace(winner_state.amount))
+231
+232              is_nft_sent_to_winner && is_ada_sent_to_seller
+233            }
+234          }
+235
+236        is_only_one_input_from_script && is_after_deadline && is_asset_distributed
+237      }
 ```
 
-- **Dòng 207-208**: `interval.is_entirely_after(tx.validity_range, datum.deadline)` yêu cầu cận dưới của khoảng thời gian hiệu lực (`invalidBefore`) phải lớn hơn mốc `deadline`. Giao dịch không thể chốt phiên sớm trước thời hạn.
-- **Dòng 211-226**:
-  - Nếu `datum.highest_bid` là `None`, nhánh Close trả về `False` ngay lập tức, vô hiệu hóa việc dùng Close khi không có bid (ép buộc dùng Cancel).
-  - Nếu là `Some(highest_bid)`: Hợp đồng phân phối tài sản thành 2 outputs rõ ràng: `seller` nhận đủ tiền thắng cuộc `highest_bid.amount`, và `highest_bid.bidder` nhận đủ NFT đấu giá.
-- Giao dịch này không yêu cầu chữ ký của người bán hay người thắng, cho phép bất kỳ bên thứ ba nào (hoặc bot dịch vụ) kích hoạt để giải phóng tài sản trên mạng lưới.
+- **Dòng 208-212 (Chống Double Satisfaction)**: Đảm bảo mỗi giao dịch `Close` chỉ kết toán duy nhất 1 UTxO đấu giá, ngăn kẻ gian gộp nhiều phiên đấu giá của cùng một Seller để chỉ trả tiền 1 lần.
+- **Dòng 215-216**: `interval.is_entirely_after(tx.validity_range, datum.deadline)` yêu cầu cận dưới của khoảng thời gian hiệu lực (`invalidBefore`) phải lớn hơn mốc `deadline`. Giao dịch không thể chốt phiên sớm trước thời hạn.
+- **Dòng 220-234**:
+  - Nếu `datum.highest_bid` là `None`, nhánh Close trả về `False` ngay lập tức, vô hiệu hóa việc dùng Close khi không có bid (ép buộc Seller dùng Cancel).
+  - Nếu là `Some(winner_state)`: Hợp đồng phân phối tài sản thành 2 outputs rõ ràng: `winner_state.bidder` nhận đủ NFT đấu giá (`is_nft_sent_to_winner`), và `datum.seller` nhận đủ tiền thắng cuộc `winner_state.amount` (`is_ada_sent_to_seller`).
+- Giao dịch này không yêu cầu chữ ký của người bán hay người thắng (Permissionless), cho phép bất kỳ bên thứ ba nào (hoặc bot dịch vụ) kích hoạt để giải phóng tài sản trên mạng lưới.
 
 ---
 
@@ -375,27 +390,29 @@ Bộ 19 bài Unit Test trong `validators/tests/auction.ak` bao quát đầy đ�
 
 | STT | Tên Hàm Test Trong Aiken | Kịch Bản Thử Nghiệm On-Chain | Hành Động | Kết Quả Mong Đợi |
 | :---: | :--- | :--- | :---: | :---: |
-| 1 | `test_first_bid_success` | Lượt bid đầu tiên hợp lệ ($\ge$ min_bid), hoàn cọc 2 ADA cho Seller | `MkBid` | ✅ PASS |
-| 2 | `test_outbid_success` | Lượt bid tiếp theo cao hơn mức tối thiểu, Atomic Refund cho bidder cũ | `MkBid` | ✅ PASS |
-| 3 | `test_first_bid_fail_below_min_bid` | Đặt giá lượt đầu thấp hơn giá sàn `min_bid` | `MkBid` | ❌ REJECT (`test ... fail`) |
-| 4 | `test_outbid_fail_insufficient_increment`| Đặt giá cao hơn nhưng không đủ bước giá tối thiểu `min_increment` | `MkBid` | ❌ REJECT (`test ... fail`) |
-| 5 | `test_bid_fail_after_deadline` | Cố tình đặt giá khi phiên đấu giá đã kết thúc thời gian | `MkBid` | ❌ REJECT (`test ... fail`) |
-| 6 | `test_outbid_fail_missing_refund` | Người đặt giá mới gian lận không hoàn tiền cho người dẫn đầu cũ | `MkBid` | ❌ REJECT (`test ... fail`) |
-| 7 | `test_first_bid_fail_missing_deposit_refund`| Lượt đầu tiên không hoàn trả khoản cọc 2 ADA cho Seller | `MkBid` | ❌ REJECT (`test ... fail`) |
-| 8 | `test_bid_fail_double_satisfaction` | Gom 2 UTxO từ script vào cùng một transaction để gian lận | `MkBid` | ❌ REJECT (`test ... fail`) |
-| 9 | `test_bid_fail_multiple_continuing_outputs`| Tạo 2 continuing outputs tại Script để làm sai lệch trạng thái | `MkBid` | ❌ REJECT (`test ... fail`) |
-| 10| `test_update_success` | Seller cập nhật giá sàn khi chưa có ai bid, bảo toàn NFT | `Update` | ✅ PASS |
-| 11| `test_update_fail_unsigned` | Kẻ lạ mặt cố tình gửi giao dịch sửa giá khi không có chữ ký Seller | `Update` | ❌ REJECT (`test ... fail`) |
-| 12| `test_update_fail_has_bid` | Seller cố tình sửa giá khi phiên đấu giá đã có người đặt giá | `Update` | ❌ REJECT (`test ... fail`) |
-| 13| `test_update_fail_after_deadline` | Seller sửa giá sau khi thời hạn đấu giá đã hết | `Update` | ❌ REJECT (`test ... fail`) |
-| 14| `test_update_fail_missing_nft` | Seller cố tình rút trộm NFT ra khỏi UTxO tiếp nối khi sửa giá | `Update` | ❌ REJECT (`test ... fail`) |
-| 15| `test_cancel_success` | Seller hủy phiên đấu giá trước deadline khi chưa có ai bid | `Cancel` | ✅ PASS |
-| 16| `test_cancel_after_deadline_success`| Seller hủy phiên đấu giá sau deadline khi không có ai bid | `Cancel` | ✅ PASS |
-| 17| `test_cancel_fail_has_bid` | Seller cố tình hủy phiên đấu giá để bùng kèo khi đã có người bid | `Cancel` | ❌ REJECT (`test ... fail`) |
-| 18| `test_close_success` | Chốt phiên sau deadline, trả tiền cho Seller và NFT cho Winner | `Close` | ✅ PASS |
-| 19| `test_close_fail_no_bid` | Cố tình gọi Close khi không có ai bid (phải dùng Cancel) | `Close` | ❌ REJECT (`test ... fail`) |
+| 1 | `test_mk_bid_first_bid_success` | Lượt bid đầu tiên hợp lệ ($\ge$ `min_bid`), hoàn cọc min-ADA cho Seller | `MkBid` | ✅ PASS |
+| 2 | `test_mk_bid_first_bid_fail_no_seller_refund` | Lượt đầu tiên không hoàn trả khoản cọc min-ADA cho Seller | `MkBid` | ❌ REJECT (`!spend`) |
+| 3 | `test_mk_bid_outbid_success` | Lượt bid tiếp theo đạt bước giá tối thiểu, Atomic Refund cho bidder cũ | `MkBid` | ✅ PASS |
+| 4 | `test_mk_bid_fail_outbid_increment_too_low` | Đặt giá cao hơn nhưng không đủ bước giá tối thiểu `min_increment` | `MkBid` | ❌ REJECT (`!spend`) |
+| 5 | `test_mk_bid_fail_bid_too_low` | Đặt giá thấp hơn mức hiện tại | `MkBid` | ❌ REJECT (`!spend`) |
+| 6 | `test_mk_bid_fail_after_deadline` | Cố tình đặt giá khi phiên đấu giá đã kết thúc thời gian | `MkBid` | ❌ REJECT (`!spend`) |
+| 7 | `test_mk_bid_fail_multiple_continuing_outputs` | Tạo 2 continuing outputs tại Script để làm sai lệch trạng thái | `MkBid` | ❌ REJECT (`test ... fail`) |
+| 8 | `test_update_min_bid_success` | Seller cập nhật giá sàn khi chưa có ai bid, bảo toàn NFT | `Update` | ✅ PASS |
+| 9 | `test_update_fail_when_nft_missing` | Seller cố tình rút trộm NFT ra khỏi UTxO tiếp nối khi sửa giá | `Update` | ❌ REJECT (`!spend`) |
+| 10 | `test_update_fail_when_bids_exist` | Seller cố tình sửa giá khi phiên đấu giá đã có người đặt giá | `Update` | ❌ REJECT (`!spend`) |
+| 11 | `test_cancel_success_before_deadline` | Seller hủy phiên đấu giá trước deadline khi chưa có ai bid | `Cancel` | ✅ PASS |
+| 12 | `test_cancel_success_after_deadline` | Seller hủy phiên đấu giá sau deadline khi không có ai bid | `Cancel` | ✅ PASS |
+| 13 | `test_cancel_fail_when_bids_exist` | Seller cố tình hủy phiên đấu giá để bùng kèo khi đã có người bid | `Cancel` | ❌ REJECT (`!spend`) |
+| 14 | `test_close_with_winner_success` | Chốt phiên sau deadline, trả tiền cho Seller và NFT cho Winner | `Close` | ✅ PASS |
+| 15 | `test_close_fail_no_bids` | Cố tình gọi Close khi không có ai bid (bắt buộc dùng Cancel) | `Close` | ❌ REJECT (`!spend`) |
+| 16 | `test_close_fail_before_deadline` | Cố tình gọi Close khi chưa qua thời hạn deadline | `Close` | ❌ REJECT (`!spend`) |
+| 17 | `test_close_fail_double_satisfaction` | Gom 2 UTxO từ script vào cùng 1 giao dịch Close để gian lận | `Close` | ❌ REJECT (`!spend`) |
+| 18 | `test_update_fail_double_satisfaction` | Gom 2 UTxO từ script vào cùng 1 giao dịch Update | `Update` | ❌ REJECT (`!spend`) |
+| 19 | `test_cancel_fail_double_satisfaction` | Gom 2 UTxO từ script vào cùng 1 giao dịch Cancel | `Cancel` | ❌ REJECT (`!spend`) |
 
-Trong Aiken, cú pháp `test ten_bai_test() fail { ... }` biểu thị các kịch bản kiểm thử phủ định (Negative Attack Tests). Trình chạy test yêu cầu Validator bắt buộc phải từ chối giao dịch (crash). Nếu Validator chấp thuận một giao dịch gian lận, bài test sẽ bị đánh trượt (FAIL). Việc 100% các bài test mang từ khóa `fail` đều thành công chứng minh rằng mọi đường tấn công giả định đều bị chặn đứng.
+Trong bộ kiểm thử Aiken này, các kịch bản phủ định (Negative Attack Tests) được kiểm chứng theo 2 cách:
+- **Phủ định logic (`!auction.auction.spend(...)`)**: Dùng cho các điều kiện trả về `False` (như thiếu hoàn cọc, thiếu bước giá, sai deadline, Double Satisfaction, rút trộm NFT...).
+- **Từ khóa `fail` (`test ... fail`)**: Dùng trong bài test số 7 (`test_mk_bid_fail_multiple_continuing_outputs`), bởi lệnh `expect [continuing_output] = list.filter(...)` sẽ chủ động **crash** validator khi có hơn 1 script output. Việc toàn bộ 19/19 bài test đều PASS chứng minh mọi đường tấn công giả định đều bị chặn đứng.
 
 ---
 
@@ -421,8 +438,14 @@ Hợp đồng `validators/auction.ak` đã thiết lập một chuẩn mực b�
 1. Xác định rạch ròi 4 hành động nghiệp vụ qua Redeemer.
 2. Bảo vệ quyền lợi tài chính cho Seller (hoàn cọc ban đầu, rút tài sản không giới hạn thời gian khi không có bid).
 3. Bảo vệ trải nghiệm cho Bidder thông qua cơ chế Atomic Push Refund và bước giá tối thiểu `min_increment`.
-4. Đảm bảo tính toán vẹn EUTxO bằng kỹ thuật lọc danh sách output tiếp nối duy nhất.
+4. Đảm bảo tính toàn vẹn EUTxO bằng kỹ thuật lọc danh sách output tiếp nối duy nhất.
 
 **Bài tập thực hành**:
-1. Mở file `validators/auction.ak`, thử tạm thời bỏ điều kiện kiểm tra `is_asset_preserved` trong nhánh `Update`, sau đó chạy lại lệnh `aiken check` để quan sát bài test số 14 phát hiện và báo lỗi.
-2. Thử thay đổi cú pháp `list.filter` thành `list.find` trong nhánh `MkBid` và kiểm tra phản ứng của bài test số 9.
+1. Mở file `validators/auction.ak`, thử tạm thời bỏ điều kiện kiểm tra `is_asset_preserved` trong nhánh `Update`, sau đó chạy lại lệnh `aiken check` để quan sát bài test số 9 (`test_update_fail_when_nft_missing`) phát hiện và báo lỗi.
+2. Thử thay đổi cú pháp `list.filter` thành `list.find` trong nhánh `MkBid` và kiểm tra phản ứng của bài test số 7 (`test_mk_bid_fail_multiple_continuing_outputs`).
+3. Bổ sung Mint Handler tạo Token định danh phiên đấu giá.
+   - Bắt buộc `continuing_output` ở `MkBid` và `Update` phải chứa/giữ nguyên Token định danh.
+   - Bắt buộc burn Token định danh khi `Cancel` hoặc `Close`.
+4. Tích hợp cơ chế Phí Sàn khi `Cancel`/`Close`:
+   - Khi `Cancel`: bắt buộc chuyển phí cố định 1 ADA về địa chỉ nhà phát triển.
+   - Khi `Close`: phí được tính bằng 1% giá trúng đấu giá (khấu trừ vào khoản trả cho seller), nhưng không nhỏ hơn 1 ADA để đảm bảo không gặp lỗi min-ADA.

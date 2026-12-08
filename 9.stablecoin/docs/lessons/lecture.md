@@ -9,10 +9,10 @@
 >      - 1.2.1. [Tỉ lệ Thế chấp Tối thiểu (Minimum Collateral Ratio - MCR)](#121-tỉ-lệ-thế-chấp-tối-thiểu-minimum-collateral-ratio---mcr)
 >      - 1.2.2. [Các Chủ Thể Tham Gia Hệ Thống](#122-các-chủ-thể-tham-gia-hệ-thống)
 >      - 1.2.3. [Nguồn Cấp Giá & Quản trị Oracle Mô Phỏng (Mock Oracle)](#123-nguồn-cấp-giá--quản-trị-oracle-mô-phỏng-mock-oracle)
->    - 1.3. [Vòng đời Vị thế & Trải nghiệm Ứng dụng (CDP Lifecycle & State Machine)](#13-vòng-đời-vị-thế--trải-nghiệm-ứng-dụng-cdp-lifecycle--state-machine)
+>    - 1.3. [Vòng đời Vị thế](#13-vòng-đời-vị-thế)
 >      - 1.3.1. [Ba Hành động Cốt lõi của dApp (MINT, BURN, LIQUIDATE)](#131-ba-hành-động-cốt-lõi-của-dapp-mint-burn-liquidate)
 >      - 1.3.2. [Vòng đời Vị thế](#132-vòng-đời-vị-thế)
->    - 1.4. [Cơ chế Thanh lý (Liquidation Mechanics) & Bảo vệ Hệ thống](#14-cơ-chế-thanh-lý-liquidation-mechanics--bảo-vệ-hệ-thống)
+>    - 1.4. [Cơ chế Thanh lý & Bảo vệ Hệ thống](#14-cơ-chế-thanh-lý--bảo-vệ-hệ-thống)
 > 2. [Năm Quyết định Thiết kế Cốt lõi](#2-năm-quyết-định-thiết-kế-cốt-lõi)
 >    - 2.1. [Sử dụng State Thread Token để Nhận diện Vị thế & Oracle](#21-sử-dụng-state-thread-token-để-nhận-diện-vị-thế--oracle)
 >    - 2.2. [Kiến trúc 2 Multi-Purpose Validators (`oracle.ak` & `stablecoin.ak`)](#22-kiến-trúc-2-multi-purpose-validators-oracleak--stablecoinak)
@@ -89,7 +89,7 @@ Mock Oracle được quản lý qua một hợp đồng riêng biệt với 3 h�
 
 ---
 
-### 1.3. Vòng đời Vị thế & Trải nghiệm Ứng dụng
+### 1.3. Vòng đời Vị thế
 
 #### 1.3.1. Ba Hành động Cốt lõi của dApp (MINT, BURN, LIQUIDATE)
 
@@ -97,13 +97,13 @@ Trong toàn bộ vòng đời của một vị thế CDP, người dùng và cá
 
 | Hành động | Chủ thể thực hiện | Nguồn giá / Dữ liệu | Khi nào được kích hoạt? | Biến động tài sản & Token |
 |---|---|---|---|---|
-| **MỞ VỊ THẾ / ĐÚC<br/>(`MINT`)** | **Borrower**<br/>(Người vay) | Tham chiếu **Oracle UTxO**<br/>(CIP-31 Reference Input) | Bất kỳ lúc nào người dùng muốn đúc VNDC, miễn là lượng ADA khóa vào đảm bảo $\text{CR} \ge 150\%$. | - Khóa ADA vào Collateral Script.<br/>- Đúc (`mint`) VNDC mới chuyển vào ví Borrower.<br/>- Đúc 1 `PositionToken` làm State Thread Token định danh vị thế. |
-| **TRẢ NỢ / GIẢI CHẤP<br/>(`BURN`)** | **Chỉ Chủ vị thế**<br/>(Borrower sở hữu ví) | **Không cần Oracle**<br/>(Tất toán 100% nợ) | Bất kỳ lúc nào vị thế chưa bị thanh lý và người dùng nạp đủ 100% lượng VNDC đã vay. | - Đốt (`burn`) toàn bộ lượng nợ VNDC.<br/>- Đốt `PositionToken` kết thúc vị thế.<br/>- Giải phóng toàn bộ ADA thế chấp trả về ví Borrower (-0.5% phí dev). |
-| **THANH LÝ CƯỠNG CHẾ<br/>(`LIQUIDATE`)** | **Liquidator**<br/>(Bất kỳ ai / Bot) | Tham chiếu **Oracle UTxO**<br/>(CIP-31 Reference Input) | Khi giá ADA sụt giảm khiến tỉ lệ thế chấp vi phạm ngưỡng an toàn: $\text{CR} < 150\%$. | - Liquidator nạp VNDC vào đốt thay cho Borrower.<br/>- Đốt `PositionToken`.<br/>- Liquidator nhận lại ADA nợ gốc + tối đa 2% thưởng thanh lý.<br/>- Borrower nhận lại toàn bộ số dư ADA còn lại. |
+| **MỞ VỊ THẾ / ĐÚC<br/>(`MINT`)** | **Borrower**<br/>(Người vay) | Tham chiếu **Oracle UTxO**<br/>(CIP-31 Reference Input) | Bất kỳ lúc nào người dùng muốn đúc VNDC, miễn là lượng ADA khóa vào đảm bảo $\text{CR} \ge 150\%$. | - Khóa ADA vào Stablecoin Script.<br/>- Đúc (`mint`) VNDC mới chuyển vào ví Borrower.<br/>- Đúc 1 `PositionToken` làm State Thread Token định danh vị thế. |
+| **TRẢ NỢ / GIẢI CHẤP<br/>(`BURN`)** | **Chỉ Chủ vị thế**<br/>(Borrower) | **Không cần Oracle**<br/>(Tất toán 100% nợ) | Bất kỳ lúc nào nếu vị thế chưa bị thanh lý và chủ vị thế nạp đủ 100% lượng VNDC đã vay. | - Đốt (`burn`) toàn bộ lượng nợ VNDC.<br/>- Đốt `PositionToken` kết thúc vị thế.<br/>- Giải phóng toàn bộ ADA thế chấp trả về ví Borrower (-0.5% phí dev). |
+| **THANH LÝ CƯỠNG CHẾ<br/>(`LIQUIDATE`)** | **Liquidator**<br/>(Bất kỳ ai / Bot) | Tham chiếu **Oracle UTxO**<br/>(CIP-31 Reference Input) | Khi giá ADA sụt giảm khiến tỉ lệ thế chấp vi phạm ngưỡng an toàn: $\text{CR} < 150\%$. | - Liquidator nạp VNDC vào đốt thay cho Borrower.<br/>- Đốt `PositionToken`.<br/>- Liquidator nhận lại ADA nợ gốc + tối đa 2% thưởng thanh lý.<br/>- Trả phí dev 0.5%.<br/>- Borrower nhận lại toàn bộ số dư ADA còn lại. |
 
 > [!NOTE]
 > - Hành động **`MINT`** và **`LIQUIDATE`** bắt buộc phải đọc Oracle UTxO qua CIP-31 để xác thực tỷ giá ADA/VND on-chain.
-> - Hành động **`BURN`** **hoàn toàn không cần đọc Oracle** vì khi người vay đã hoàn trả và đốt đủ 100% lượng VNDC đã nợ, giao thức đã sạch nợ và không còn chịu bất kỳ rủi ro tín dụng nào từ vị thế đó. Giao dịch diễn ra nhẹ nhất và tiết kiệm chi phí tối đa.
+> - Hành động **`BURN`** **hoàn toàn không cần đọc Oracle** vì khi người vay đã hoàn trả và đốt đủ 100% lượng VNDC đã nợ, giao thức đã sạch nợ và không còn chịu bất kỳ rủi ro tín dụng nào từ vị thế đó.
 
 ---
 
@@ -111,40 +111,19 @@ Trong toàn bộ vòng đời của một vị thế CDP, người dùng và cá
 
 Vòng đời của một vị thế CDP từ khi khởi tạo cho đến lúc tất toán hoặc bị thanh lý được mô hình hóa thông qua máy trạng thái (State Machine) dưới đây, phản ánh sự dịch chuyển giữa các mức độ an toàn theo biến động giá thị trường:
 
-```mermaid
-stateDiagram-v2
-    state "🟢 An toàn (CR >= 200%)" as SAFE
-    state "🟡 Rủi ro (150% <= CR < 200%)" as AT_RISK
-    state "🔴 Có thể thanh lý (CR < 150%)" as LIQUIDATABLE
-    state "⚪ Vị thế đã đóng" as CLOSED
+![Vòng đời Vị thế](../resources/l1-position-life-cycle.png)
 
-    [*] --> SAFE: MINT (an toàn)
-    [*] --> AT_RISK: MINT (sát ngưỡng)
-    
-    SAFE --> AT_RISK: Giá ADA giảm (150% <= CR < 200%)
-    AT_RISK --> SAFE: Giá ADA tăng trở lại (CR >= 200%)
-    
-    SAFE --> CLOSED: BURN (Chủ vị thế trả hết VNDC, rút ADA)
-    AT_RISK --> CLOSED: BURN (Chủ vị thế trả hết VNDC, rút ADA)
-    
-    AT_RISK --> LIQUIDATABLE: Giá ADA tiếp tục giảm (CR < 150%)
-    LIQUIDATABLE --> AT_RISK: Giá ADA hồi phục (CR >= 150%)
-    LIQUIDATABLE --> CLOSED: LIQUIDATE (Liquidator đốt VNDC, giải phóng ADA)
-    
-    CLOSED --> [*]
-```
+Bảng phân tích trạng thái vị thế quy ước được tính toán theo thời gian thực:
 
-Bảng phân tích trạng thái vị thế được tính toán theo thời gian thực (Derived State):
-
-| Mã trạng thái | Trạng thái hiển thị trên App | Điều kiện nhận diện (Frontend / Offchain) | Ý nghĩa nghiệp vụ | Hành động cho phép |
-|---|---|---|---|---|
-| `SAFE` | 🟢 **An toàn** | $\text{CR} \ge 200\%$ | Vị thế có đệm an toàn cao (chịu được cú sốc giảm giá tới $25\%$) | `BURN` (Chỉ chủ vị thế) |
-| `AT_RISK` | 🟡 **Rủi ro** | $150\% \le \text{CR} < 200\%$ | Vị thế tiệm cận ngưỡng MCR, đối mặt nguy cơ bị thanh lý nếu ADA giảm nhẹ | `BURN` (Chủ vị thế nên hoàn nợ sớm) |
-| `LIQUIDATABLE` | 🔴 **Có thể thanh lý** | $\text{CR} < 150\%$ | Vị thế vi phạm MCR ($150\%$), đe dọa an toàn thanh khoản của toàn hệ thống | `LIQUIDATE` (Bất kỳ ai trong cộng đồng) |
-| `CLOSED` | Loại bỏ khỏi danh sách vị thế | UTxO thế chấp đã bị tiêu thụ | Vị thế đã hoàn tất tất toán hoặc thanh lý xong trên sổ cái | Không còn thao tác |
+| Trạng thái hiển thị trên App | Điều kiện nhận diện (Frontend / Offchain) | Ý nghĩa nghiệp vụ | Hành động cho phép |
+|---|---|---|---|
+| 🟢 **An toàn** | $\text{CR} \ge 200\%$ | Vị thế có đệm an toàn cao (chịu được cú sốc giảm giá tới $25\%$) | `BURN` (Chỉ chủ vị thế) |
+| 🟡 **Rủi ro** | $150\% \le \text{CR} < 200\%$ | Vị thế tiệm cận ngưỡng MCR, đối mặt nguy cơ bị thanh lý nếu ADA giảm nhẹ | `BURN` (Chủ vị thế nên hoàn nợ sớm) |
+| 🔴 **Có thể thanh lý** | $\text{CR} < 150\%$ | Vị thế vi phạm MCR ($150\%$), đe dọa an toàn thanh khoản của toàn hệ thống | `LIQUIDATE` (Bất kỳ ai trong cộng đồng) |
+| `CLOSE` - Loại bỏ khỏi danh sách vị thế | UTxO thế chấp đã bị tiêu thụ | Vị thế đã hoàn tất tất toán hoặc thanh lý xong trên sổ cái | Không còn thao tác |
 
 > [!NOTE]
-> Dữ liệu on-chain không lưu riêng trường enum trạng thái. Các trạng thái trên sơ đồ trên đều do Frontend và Off-chain tính toán liên tục theo tỷ giá Oracle thời gian thực.
+> Dữ liệu on-chain không lưu riêng trường enum trạng thái. Các trạng thái trên sơ đồ đều do Frontend và Off-chain tính toán liên tục theo tỷ giá Oracle thời gian thực.
 
 ---
 
@@ -157,7 +136,7 @@ Bất kỳ khi nào một vị thế có:
 
 $$\text{Collateral Ratio (CR)} < 150\%$$
 
-Hợp đồng thông minh sẽ tự động mở quyền cho **bất kỳ người dùng nào trong cộng đồng** (được gọi là **Người thanh lý - Liquidator**) đứng ra can thiệp và thanh lý vị thế đó.
+DApp sẽ tự động mở quyền cho **bất kỳ người dùng nào trong cộng đồng** (được gọi là **Người thanh lý - Liquidator**) đứng ra can thiệp và thanh lý vị thế đó.
 
 #### 1.4.2. Cơ chế Thực hiện
 Người thanh lý dùng chính lượng VNDC của mình để hoàn trả toàn bộ khoản nợ thay cho chủ vị thế cũ. Lượng VNDC này lập tức bị đốt bỏ khỏi lưu thông (`burn`), giúp triệt tiêu khoản nợ xấu và bảo vệ hệ thống khỏi nguy cơ mất khả năng thanh toán. 
@@ -177,34 +156,18 @@ $$\text{CR} = \frac{1,000 \text{ ADA}}{700 \text{ ADA}} \approx 142.8\% < 150\% 
 
 Một liquidator phát hiện và thực hiện thanh lý. Toàn bộ $1,000 \text{ ADA}$ thế chấp được hợp đồng phân bổ lần lượt theo 4 tầng ưu tiên (mô hình thác đổ) như sau:
 
-```mermaid
-flowchart TD
-    Collateral["💰 Tổng thế chấp: 1,000 ADA (CR ≈ 143%)"]
-    
-    Collateral --> Debt["1. Nợ gốc: 700 ADA"]
-    Collateral --> Extra["2. Số dư sau nợ: 300 ADA"]
-    
-    Debt --> Liquidator["⚡ Người thanh lý (Liquidator)<br/><b>Tổng nhận: 720 ADA</b>"]
-    
-    Extra --> Dev["🏛️ 2.1. Phí Dev (0.5%): 5 ADA"]
-    Extra --> Remaining["2.2. Còn lại: 295 ADA"]
-    
-    Remaining --> Reward["2.2.1. Thưởng thanh lý (2%): 20 ADA"]
-    Remaining --> Owner["👤 2.2.2. Hoàn trả: 275 ADA<br/><i>(Chủ vị thế - Borrower)</i>"]
-    
-    Reward --> Liquidator
-```
+![Phân phối Tài sản Thế chấp khi Thanh lý](../resources/l1-liquidation-example.png)
 
 1. **Bồi hoàn nợ gốc ($700 \text{ ADA}$):** Liquidator nạp VNDC để tiêu hủy toàn bộ nợ và được nhận lại $700 \text{ ADA}$ tương ứng với giá trị nợ theo Oracle, thu hồi trọn vẹn số vốn đã bỏ ra. Số dư sau nợ còn lại là: $1,000 - 700 = 300 \text{ ADA}$.
 2. **Phí Giao thức ($5 \text{ ADA}$):** Từ số dư $300 \text{ ADA}$, khấu trừ $0.5\%$ giá trị tổng thế chấp ($1,000 \times 0.5\% = 5 \text{ ADA}$) chuyển về quỹ phát triển của giao thức. Số dư còn lại tiếp tục chảy xuống tầng tiếp theo: $300 - 5 = 295 \text{ ADA}$.
 3. **Thưởng Thanh lý ($20 \text{ ADA}$):** Liquidator được hưởng khoản thưởng thanh lý định mức $2\%$ tổng thế chấp ($1,000 \times 2\% = 20 \text{ ADA}$) để bù đắp rủi ro và chi phí giao dịch, nâng tổng số ADA Liquidator nhận về lên **$720 \text{ ADA}$** ($700 + 20$). Số dư còn lại sau khi trừ thưởng: $295 - 20 = 275 \text{ ADA}$.
-4. **Hoàn trả cho Chủ vị thế ($275 \text{ ADA}$):** Toàn bộ số dư còn lại sau khi khấu trừ 3 khoản trên ($275 \text{ ADA}$) lớn hơn ngưỡng Min UTxO ($1\text{ ADA}$), do đó hợp đồng tạo một UTxO chuyển trả về ví của chủ vị thế (`borrower`).
+4. **Hoàn trả cho Chủ vị thế ($275 \text{ ADA}$):** Toàn bộ số dư còn lại sau khi khấu trừ 3 khoản trên ($275 \text{ ADA}$) chuyển trả về ví của chủ vị thế (`borrower`).
 
 > [!NOTE]
 > **Quy tắc Phân phối Thực tế & Các Trường hợp Biên (Edge Cases):**
 > Ví dụ trên mô tả cách phân bổ chuẩn trong phần lớn các trường hợp thông thường khi giá ADA biến động nhẹ. Trên thực tế vận hành mạng lưới Cardano, cơ chế thanh lý còn phải xử lý các kịch bản biên phức tạp hơn:
-> - **Thị trường sập sâu (Flash Crash):** Khi giá ADA giảm sốc khiến tỉ lệ thế chấp rơi về sát hoặc dưới mốc nợ xấu ($\text{CR} \le 100\%$), số dư thế chấp dôi ra không đủ định mức thưởng $2\%$ hay $0.5\%$ phí Dev. Khi đó, giao thức kích hoạt cơ chế thác đổ phòng vệ: ưu tiên bồi hoàn vốn nợ trước, các khoản phí và thưởng chỉ được nhận tối đa phần dôi ra thực tế còn lại.
-> - **Ràng buộc Min ADA UTxO:** Sổ cái Cardano quy định mọi UTxO độc lập phải chứa ít nhất lượng ADA tối thiểu, cỡ khoảng 1 ADA. Nếu khoản tiền hoàn trả cho chủ vị thế hoặc phí dev sau khi tính toán $< 1\text{ ADA}$, hợp đồng sẽ áp dụng quy tắc làm tròn sàn tối thiểu hoặc tự động gộp phần tiền lẻ thặng dư vào output của Liquidator (khiến tỷ lệ thực nhận của Liquidator có thể nhỉnh hơn $2\%$ một chút).
+> - **Thị trường sập sâu (Flash Crash):** Khi giá ADA giảm sốc khiến tỉ lệ thế chấp rơi về sát hoặc dưới mốc nợ xấu ($\text{CR} \le 100\%$), số dư thế chấp dôi ra không đủ định mức thưởng $2\%$ hay $0.5\%$ phí Dev. Khi đó, các khoản có mức ưu tiên cao hơn sẽ được xử lý trước, các khoản có mức ưu tiên thấp hơn nếu không còn hạn mức thì sẽ không được chi trả.
+> - **Ràng buộc Min ADA UTxO:** Sổ cái Cardano quy định mọi UTxO độc lập phải chứa ít nhất lượng ADA tối thiểu, cỡ khoảng 1 ADA. Nếu khoản tiền hoàn trả cho chủ vị thế hoặc phí dev sau khi tính toán $< 1\text{ ADA}$, hợp đồng sẽ áp dụng quy tắc xử lý riêng cho từng trường hợp, để đảm bảo các đầu ra giao dịch hợp lệ.
 > 
 > Toàn bộ các công thức toán học xử lý các trường hợp biên này sẽ được chúng ta phân tích chi tiết và trực tiếp xây dựng trong **Bài 2** khi triển khai logic validator on-chain.
 
@@ -212,17 +175,17 @@ flowchart TD
 
 ## 2. Năm Quyết định Thiết kế Cốt lõi
 
-Để hệ thống Stablecoin VNDC vận hành an toàn, tối ưu chi phí và mang lại trải nghiệm mượt mà trên Cardano eUTxO, kiến trúc hệ thống được xây dựng dựa trên 5 quyết định thiết kế then chốt:
+Kiến trúc của VNDC Stablecoin xoay quanh 5 quyết định thiết kế cốt lõi sau:
 
 ### 2.1. Sử dụng State Thread Token để Nhận diện Vị thế & Oracle
 Trong mô hình eUTxO, bất kỳ ai cũng có thể gửi tài sản vào một Script Address. Để hợp đồng và dApp phân biệt chính xác UTxO nào là hợp lệ và đại diện cho dữ liệu thực tế của hệ thống, chúng ta sử dụng cơ chế **State Thread Token**:
 - **Oracle Token (One-shot NFT):** Một NFT duy nhất được mint lúc khởi tạo (`Init`), đính kèm vĩnh viễn vào Oracle UTxO trên địa chỉ Oracle. Nhờ đó, các hợp đồng khác chỉ cần kiểm tra sự hiện diện của NFT này để tin cậy tỷ giá trong Datum mà không sợ bị tấn công giả mạo Oracle.
-- **Position token (Fungible Token):** Mỗi khi một vị thế CDP được tạo ra (`MINT`), hợp đồng yêu cầu đúc đúng `1` đơn vị `PositionToken` gắn vào UTxO thế chấp để nhận diện. Khi đóng vị thế (`BURN` hoặc `LIQUIDATE`), token này bắt buộc phải bị tiêu hủy (`-1`). Token này đóng vai trò như một "thẻ căn cước" giúp off-chain và indexer truy vấn nhanh toàn bộ danh sách vị thế đang mở trên sổ cái.
+- **Position token (Fungible Token):** Mỗi khi một vị thế CDP được tạo ra (`MINT`), hợp đồng yêu cầu đúc đúng `1` đơn vị `PositionToken` gắn vào UTxO thế chấp để nhận diện. Khi đóng vị thế (`BURN` hoặc `LIQUIDATE`), token này bắt buộc phải bị tiêu hủy (`-1`). Token này đóng vai trò như một "thẻ nhận diện" giúp off-chain và indexer truy vấn nhanh toàn bộ danh sách vị thế đang mở trên sổ cái.
 
-### 2.2. Kiến trúc 2 Multi-Purpose Validators ([`oracle.ak`](../../onchain/validators/oracle.ak) & [`stablecoin.ak`](../../onchain/validators/stablecoin.ak))
+### 2.2. Kiến trúc 2 Multi-Purpose Validators (`oracle.ak` & `stablecoin.ak`)
 Thay vì tạo ra nhiều validator đơn lẻ gây phân mảnh logic và tốn kém transaction fee, hệ thống quy hoạch thành 2 validator đa mục đích (Multi-Purpose):
 - [`oracle.ak`](../../onchain/validators/oracle.ak): Quản lý Mock Oracle, trong đó `mint` handler kiểm soát việc phát hành duy nhất 1 Oracle NFT lúc khởi tạo (`Init`) và đốt bỏ khi đóng Oracle (`Delete`); `spend` handler kiểm soát việc cập nhật tỷ giá `rate` mới vào Datum (`Update`) và đảm bảo Oracle NFT luôn được chuyển tiếp an toàn.
-- [`stablecoin.ak`](../../onchain/validators/stablecoin.ak): Quản lý tài sản thế chấp và kiểm soát đúc/đốt VNDC, trong đó `mint` handler kiểm soát việc phát hành/tiêu hủy token VNDC cùng `PositionToken` định danh; `spend` handler bảo vệ kho lưu trữ ADA thế chấp và thực thi ủy quyền nghiệp vụ cho `mint` handler.
+- [`stablecoin.ak`](../../onchain/validators/stablecoin.ak): Quản lý tài sản thế chấp và kiểm soát đúc/đốt VNDC, trong đó `mint` handler kiểm soát việc phát hành/tiêu hủy token VNDC cùng `PositionToken` định danh; `spend` handler bảo vệ kho lưu trữ ADA thế chấp.
 
 ### 2.3. Giữ Quyền Stake Cho Người Dùng (Franken Address)
 - **Điểm độc đáo của Cardano eUTxO:** Khác với các mạng EVM khi nạp tài sản vào hợp đồng thông minh thì người dùng mất quyền staking (trừ khi dùng các giải pháp LST phức tạp), Cardano hỗ trợ cấu trúc địa chỉ với 2 thành phần payment và stake độc lập và có thể lắp ghép linh hoạt payment part của chủ thể này với stake part của chủ thể khác để tạo thành địa chỉ lai (**Franken Address**).
@@ -231,20 +194,18 @@ Thay vì tạo ra nhiều validator đơn lẻ gây phân mảnh logic và tốn
 ### 2.4. Cơ chế Đọc & Cập nhật Oracle Linh hoạt (On-chain CIP-31 & Off-chain Polling)
 - **On-chain (CIP-31 Reference Inputs):** Chuẩn [CIP-31 Reference Inputs](https://cips.cardano.org/cip/CIP-0031) cho phép các giao dịch `MINT` và `LIQUIDATE` đọc trực tiếp Datum từ Oracle UTxO dưới dạng dữ liệu tham chiếu thuần túy. Hợp đồng đọc được tỷ giá mới nhất mà hoàn toàn **không tiêu thụ hay làm thay đổi UTxO của Oracle**, triệt tiêu tình trạng tranh chấp giao dịch (concurrency bottleneck) và cho phép hàng trăm giao dịch cùng đọc giá trong một block mà không xảy ra xung đột.
 - **Off-chain & Frontend (Smart Polling & Visibility API):**
-  - **Đồng bộ thời gian thực 30 giây:** Giao diện ứng dụng tự động kích hoạt chu kỳ polling 30 giây để cập nhật tỷ giá Oracle mới nhất và tự động tính toán lại tỷ lệ $\text{CR}$ cũng như trạng thái của toàn bộ vị thế mà không bắt người dùng bấm F5 thủ công.
+  - **Đồng bộ thời gian thực:** Giao diện ứng dụng tự động kích hoạt chu kỳ polling 30 giây để cập nhật tỷ giá Oracle mới nhất và tự động tính toán lại tỷ lệ $\text{CR}$ cũng như trạng thái của toàn bộ vị thế mà không bắt người dùng bấm F5 thủ công.
   - **Hỗ trợ cập nhật tức thì:** Giao diện cung cấp nút **Refresh** thủ công để người dùng có thể kích hoạt lấy giá mới ngay lập tức khi cần thao tác.
   - **Tối ưu hóa với Page Visibility API & cờ `isBusyRef`:** Trình duyệt tự động tạm dừng timer polling khi người dùng chuyển sang tab khác hoặc thu nhỏ cửa sổ để tiết kiệm quota Blockfrost, đồng thời tự động hoãn chu kỳ làm mới nếu người dùng đang mở popup ví để xác nhận hoặc ký giao dịch.
 
 ### 2.5. Nhận diện Chủ Vị thế bằng Stake Key Hash (Hỗ trợ Ví Đa Địa chỉ)
 - Kế thừa từ Module 7, dApp VNDC hỗ trợ hoàn hảo cho các ví hoạt động ở chế độ đa địa chỉ (Multi-Address Mode).
-- Chuẩn kết nối CIP-30 chỉ đại diện cho **account đang active**. Khi connect, dApp trích xuất Stake Key Hash từ vị thế để so khớp với danh sách stake của tài khoản ví (thông qua `getRewardAddresses()`, fallback sang stake credential từ `getChangeAddress()`).
-- Mỗi vị thế lưu `owner` trong Datum. Frontend nhận diện quyền sở hữu bằng cách so khớp Stake Key Hash của `owner` với stake key hash của account đang active.
-- Nhờ đó, cùng một account có thể dùng nhiều địa chỉ payment khác nhau mà vẫn thấy và thao tác đầy đủ trên các vị thế của mình một cách đơn giản và thông suốt.
-- Lưu ý: Đây là cơ chế nhận diện ở UI; on-chain hành động `Burn` vẫn yêu cầu chữ ký của payment key gốc lưu trong datum. Giả định user dùng base address chuẩn (có stake credential).
+- Chuẩn kết nối CIP-30 chỉ đại diện cho **account đang active**. Khi connect, dApp trích xuất Stake Key Hash từ vị thế để so khớp với danh sách stake của tài khoản ví.
+- Lưu ý: Đây là cơ chế nhận diện ở UI; Ở on-chain hành động `Burn` vẫn yêu cầu chữ ký của payment key. Giả định user dùng base address chuẩn (có stake credential).
 
 ---
 
-Như vậy, chúng ta đã hoàn thành Bài 1 với bức tranh toàn cảnh về mặt kiến trúc và mảnh ghép cốt lõi của Stablecoin VNDC. Trong Bài 2, chúng ta sẽ bắt tay vào xây dựng logic on-chain bằng Aiken, khám phá cách triển khai hợp đồng thế nào để vẫn giữ quyền stake cho người dùng.
+Như vậy, chúng ta đã hoàn thành Bài 1 với bức tranh toàn cảnh về mặt kiến trúc cùng các mảnh ghép cốt lõi của hệ thống Stablecoin VNDC. Trong Bài 2, chúng ta sẽ bắt tay vào xây dựng logic on-chain bằng Aiken, khám phá cách triển khai hợp đồng thế nào để vẫn giữ quyền stake cho người dùng.
 
 ---
 
@@ -258,16 +219,17 @@ Như vậy, chúng ta đã hoàn thành Bài 1 với bức tranh toàn cảnh v�
 > 1. [Oracle Multi-Purpose Validator](#1-oracle-multi-purpose-validator)
 >    - 1.1. [Phân chia Nhiệm vụ & Tham số Hợp đồng](#11-phân-chia-nhiệm-vụ--tham-số-hợp-đồng)
 >    - 1.2. [Cấu trúc Dữ liệu Oracle On-chain](#12-cấu-trúc-dữ-liệu-oracle-on-chain)
->    - 1.3. [Triển khai Mã nguồn Oracle Validator (Paragraph-then-Code)](#13-triển-khai-mã-nguồn-oracle-validator-paragraph-then-code)
+>    - 1.3. [Triển khai Mã nguồn Oracle Validator](#13-triển-khai-mã-nguồn-oracle-validator)
 > 2. [Stablecoin Multi-Purpose Validator](#2-stablecoin-multi-purpose-validator)
->    - 2.1. [Toán học Số nguyên trong DeFi: Quy tắc Cốt lõi & Sức vay Tối đa](#21-toán-học-số-nguyên-trong-defi)
->    - 2.2. [Xây dựng Cơ chế Phí & Thưởng của Hệ thống (Waterfall Priority)](#22-xây-dựng-cơ-chế-phí-và-thưởng-của-hệ-thống)
+>    - 2.1. [Toán học Số nguyên trong DeFi](#21-toán-học-số-nguyên-trong-defi)
+>    - 2.2. [Cơ chế Phí & Thưởng của Hệ thống](#22-cơ-chế-phí--thưởng-của-hệ-thống)
 >    - 2.3. [Phân chia Nhiệm vụ & Tham số Hợp đồng](#23-phân-chia-nhiệm-vụ--tham-số-hợp-đồng)
 >    - 2.4. [Phân tích Hành động MINT (Checklist & Mindmap)](#24-phân-tích-hành-động-mint-checklist--mindmap)
->    - 2.5. [Triển khai Spend Handler: "Người Gác cổng" Dùng chung & Ủy quyền Trách nhiệm](#25-triển-khai-spend-handler-người-gác-cổng-dùng-chung--cơ-chế-ủy-quyền-trách-nhiệm)
+>    - 2.5. [Triển khai Spend Handler](#25-triển-khai-spend-handler)
 >    - 2.6. [Phân tích Hành động BURN (Checklist & Mindmap)](#26-phân-tích-hành-động-burn-checklist--mindmap)
 >    - 2.7. [Phân tích Hành động LIQUIDATE (Checklist & Mindmap)](#27-phân-tích-hành-động-liquidate-checklist--mindmap)
-> 3. [Kiểm thử Đơn vị On-chain (Unit Testing với Aiken)](#3-kiểm-thử-đơn-vị-on-chain-unit-testing-với-aiken)
+> 3. [On-chain Unit Testing](#3-on-chain-unit-testing)
+> 4. [Bài tập Thực hành Mở rộng](#4-bài-tập-thực-hành-mở-rộng)
 
 ---
 
@@ -323,7 +285,7 @@ pub type OracleAction {
 }
 ```
 
-- `rate`: Lưu trữ giá trị quy đổi của 1 ADA ra tiền đồng Việt Nam (VND). Vì Plutus VM chỉ hỗ trợ số nguyên, `rate` là số nguyên dương biểu thị giá quy đổi trực tiếp (ví dụ: `24_000` nghĩa là 1 ADA = 24,000 VND). Datum chỉ chứa duy nhất trường này để giữ cấu trúc UTxO tối giản nhất có thể.
+- `rate`: Lưu trữ giá trị quy đổi của 1 ADA ra tiền đồng Việt Nam (VND). Vì Plutus VM chỉ hỗ trợ số nguyên, `rate` là số nguyên dương biểu thị giá quy đổi trực tiếp (ví dụ: `24_000` nghĩa là 1 ADA = 24,000 VND).
 - `OracleAction`: Kiểu liệt kê biểu diễn 3 hành động quản trị, dùng chung cho cả redeemer của `mint` và `spend` handler:
   - `Init`: Chỉ sử dụng trong `mint` handler để đúc One-shot Oracle NFT và tạo UTxO ban đầu.
   - `Update`: Chỉ sử dụng trong `spend` handler khi Admin cập nhật tỷ giá mới vào Continuing Output.
@@ -370,7 +332,7 @@ let is_utxo_consumed = list.any(
 )
 ```
 
-Hợp đồng gói các điều kiện kiểm tra UTxO Oracle vào biến `oracle_output_valid`: lọc danh sách outputs bằng `outputs_at` để đảm bảo duy nhất 1 UTxO chuyển về địa chỉ Script, bóc tách Inline Datum với tỷ giá ban đầu dương (`initial_rate > 0`), đồng thời dùng `has_nft_strict` kiểm tra output sạch chỉ chứa đúng ADA và 1 Oracle NFT:
+Hợp đồng gói các điều kiện kiểm tra UTxO Oracle vào biến `oracle_output_valid`: lọc danh sách outputs bằng `outputs_at` và đảm bảo duy nhất 1 UTxO chuyển về địa chỉ Script, bóc tách Inline Datum với tỷ giá ban đầu dương (`initial_rate > 0`), đồng thời dùng `has_nft_strict` kiểm tra output sạch chỉ chứa đúng ADA và 1 Oracle NFT:
 
 ```rust
 // Trích từ onchain/validators/oracle.ak:
@@ -400,7 +362,7 @@ and {
 ```
 
 ##### Nhánh `Delete`: Đóng Oracle & Hủy Token
-Khi Admin muốn giải tán Oracle, giao dịch chỉ cho phép đốt đúng 1 Oracle NFT (`quantity == -1`):
+Khi Admin muốn hủy Oracle, giao dịch chỉ cho phép đốt đúng 1 Oracle NFT (`quantity == -1`):
 
 ```rust
 // Trích từ onchain/validators/oracle.ak:
@@ -474,7 +436,7 @@ Update -> {
 ```
 
 ##### Nhánh `Delete` — Đốt NFT và Giải phóng UTxO
-Khi Admin giải phóng Oracle UTxO, giao dịch bắt buộc phải tiêu hủy Oracle NFT trong trường `mint` (`quantity == -1`) để không để lại token mồ côi:
+Khi Admin giải phóng Oracle UTxO, giao dịch bắt buộc phải tiêu hủy Oracle NFT trong trường `mint` (`quantity == -1`):
 
 ```rust
 // Trích từ onchain/validators/oracle.ak:
@@ -517,6 +479,8 @@ $$\text{MAX\_VNDC} = \frac{\text{COLLATERAL\_ADA} \times \text{R}}{\text{MCR}} =
 Quy về **1 phép chia duy nhất**, chúng ta thu được:
 
 $$\text{MAX\_VNDC} = \frac{\text{COLLATERAL\_LOVELACE} \times \text{R}}{150 \times 10,000}$$
+
+> Phép chia số nguyên được làm tròn xuống — phù hợp khi tính giá trị tối đa vì giữ kết quả luôn ở phía an toàn (≤).
 
 #### Hàm `max_mintable` trong code Aiken:
 ```rust
@@ -563,12 +527,7 @@ pub fn calculate_dev_fee(collateral_lovelace: Int) -> Int {
 
 Khi hành động thanh lý xảy ra, số lượng ADA thế chấp của vị thế sẽ được phân bổ thành 4 khoản, theo mô hình thác nước lần lượt qua các tầng ưu tiên:
 
-| Tầng | Khoản mục | Người nhận | Cách tính thông thường | Nguồn chi trả (Hạn mức) | Ghi chú & Trường hợp biên |
-|:---:|---|---|---|---|---|
-| **1** | **Nợ gốc** (`debt_lovelace`) | Liquidator | `stablecoin_amount * 1_000_000 / rate` | `collateral_lovelace` | Nếu vượt giá trị `collateral_lovelace` $\rightarrow$ Toàn bộ thế chấp chỉ dùng để trả nợ gốc, các tầng dưới nhận 0. |
-| **2** | **Phí Dev** (`dev_fee`) | Dev | 0.5%: `calculate_dev_fee()` | `extra_value` | Nếu vượt giá trị`extra_value` $\rightarrow$ Giao thức miễn phí Dev, dồn trọn vẹn phần dư cho thưởng thanh lý. |
-| **3** | **Thưởng Thanh lý** (`liquidator_reward`) | Liquidator | 2%: `collateral_lovelace / 50` | `after_dev_paid` | Nếu vượt giá trị `after_dev_paid` -> Liquidator nhận về toàn bộ khoản dư này, owner không nhận được gì. |
-| **4** | **Hoàn trả Borrower** (`owner_refund`) | Borrower (Owner) | `after_reward_paid` | `after_reward_paid` | Nếu `after_reward_paid < 1 ADA` $\rightarrow$ Bỏ qua refund, phần dư lẻ này dồn ngược về thưởng thanh lý. Ở tình huống này, khoản thưởng liquidator thực nhận có thể lớn hơn $2\%$ một chút. |
+![Cơ chế Phân phối tài sản khi Thanh lý](../resources/liquidation_distribution.png)
 
 > [!TIP]
 > **Mức thế chấp tối thiểu:**
@@ -641,7 +600,7 @@ Validator `stablecoin` nhận 3 tham số cấu hình tĩnh:
 | Tham số | Kiểu dữ liệu | Vai trò & Mục đích |
 |---|---|---|
 | `oracle_script_hash` | `ByteArray` | Script Hash của Oracle contract (đồng thời là Policy ID của Oracle NFT). Dùng để xác thực UTxO Oracle trong Reference Inputs |
-| `oracle_token_name` | `ByteArray` | Tên token của Oracle NFT (quy ước: `"ORACLE_NFT"`) |
+| `oracle_token_name` | `ByteArray` | Tên token của Oracle NFT (quy ước: `"OracleNFT"`) |
 | `dev_address` | `Address` | Địa chỉ ví nhận phí vận hành giao thức (0.5%) |
 
 #### 2.3.3. Hằng số Hệ thống & Kiểu Dữ liệu On-chain
@@ -673,13 +632,11 @@ pub type Action {
 
 Hành động `Mint` cho phép người dùng nạp ADA thế chấp vào Script và phát hành số lượng token VNDC tương ứng vào ví của mình.
 
-#### 2.4.1. Sơ đồ Mindmap Checklist MINT
-
-Khối logic kiểm tra của hành động `Mint` kết thúc bằng một khối `and` kết hợp **8 điều kiện an toàn cốt lõi**, được đánh số thứ tự từ `(1)` đến `(8)` tương ứng ngay trong sơ đồ checklist dưới đây để các bạn dễ dàng đối chiếu trực tiếp với mã nguồn.
+Logic kiểm tra trong nhánh `Mint` kết thúc bằng một khối `and` kết hợp **8 điều kiện an toàn cốt lõi**, được đánh số thứ tự từ `(1)` đến `(8)` tương ứng ngay trong sơ đồ checklist dưới đây để các bạn dễ dàng đối chiếu trực tiếp với mã nguồn.
 
 ![Sơ đồ Mindmap Checklist MINT](../resources/mint.png)
 
-#### 2.4.2. Phân tích Chi tiết Logic Nghiệp vụ & Mã nguồn
+#### Phân tích Chi tiết Logic Nghiệp vụ & Mã nguồn
 
 Handler `mint` của validator chịu trách nhiệm quản lý toàn bộ vòng đời phát hành và thu hồi token nợ VNDC lẫn PositionToken. Với tính năng hiện tại của dApp, hai token này luôn được đúc hoặc đốt cùng nhau khi khởi tạo hay đóng một vị thế. Trước khi phân nhánh kiểm tra hành động, handler thiết lập bước tiền kiểm tra (precheck):
 
@@ -709,7 +666,7 @@ Tại đây, validator đảm bảo rằng ngoài 2 loại token này, giao dị
 
 Sau đó, validator phân nhánh theo redeemer `action`. Với hành động `Mint`, logic được triển khai như sau:
 
-Trước tiên, handler trích xuất số lượng VNDC và PositionToken được đúc, đồng thời gọi hàm trợ giúp `get_oracle_rate` để quét danh sách `reference_inputs`, tìm đúng UTxO chứa Oracle NFT tại Enterprise Address của Oracle Script và trích xuất tỷ giá VND/ADA hiện thời:
+Trước tiên, handler trích xuất số lượng VNDC và PositionToken được đúc, đồng thời gọi hàm trợ giúp `get_oracle_rate` để quét danh sách `reference_inputs`, tìm đúng Oracle UTxO và trích xuất tỷ giá VND/ADA hiện thời:
 
 ```rust
 // Trích từ onchain/validators/stablecoin.ak (nhánh Mint):
@@ -759,7 +716,7 @@ Sau đó `rate` được trích xuất từ datum, để cho chắc chắn hàm 
 
 Tiếp theo, với thành phần `outputs`, hợp đồng cần kiểm soát UTxO vị thế trên cả 3 yếu tố: **địa chỉ**, **datum** và **value**.
 
-Điểm mấu chốt tạo nên tính năng bảo toàn quyền staking nằm ở cách kiểm tra địa chỉ. Thay vì so sánh trực tiếp toàn bộ địa chỉ Enterprise thuần (`ScriptCredential`) như thông thường, validator chỉ lọc thành phần `payment_credential`:
+Điểm mấu chốt giúp bảo toàn quyền staking nằm ở cách kiểm tra địa chỉ script output. Thay vì so sánh toàn bộ `o.address` với một địa chỉ Enterprise cố định (vốn ép `stake_credential` bằng `None`) như mọi khi, thì ở đây validator chỉ lọc theo `payment_credential`, cho phép người dùng gắn thêm `stake_credential` của chính họ vào địa chỉ khóa ADA:
 
 ```rust
 // Trích từ onchain/validators/stablecoin.ak:
@@ -771,10 +728,10 @@ expect [position_output] = list.filter(
 )
 ```
 
-> [!NOTE] Cơ chế Phòng vệ Theo Chiều sâu (Defense-in-Depth) với Stake Credential
-> Khi chỉ lọc theo `payment_credential`, về mặt kỹ thuật hợp đồng hoàn toàn có thể không cần khống chế thành phần stake để tạo sự linh hoạt tuyệt đối (người dùng có thể ghép bất cứ stake key nào họ muốn hoặc không ghép stake). Tuy nhiên, ở điều kiện `(7)` trong khối `and`, hợp đồng vẫn chủ động so khớp:
+> [!NOTE]
+> Về mặt kỹ thuật hợp đồng hoàn toàn có thể không cần khống chế thành phần stake để tạo sự linh hoạt (người dùng có thể ghép bất cứ stake key nào họ muốn hoặc không ghép stake). Tuy nhiên, ở điều kiện `(7)` trong khối `and` kết thúc nhánh, hợp đồng vẫn chủ động so khớp:
 > `(position_output.address.stake_credential == owner.stake_credential)?`
-> Đây là một lớp phòng vệ theo chiều sâu (Defense-in-Depth) cực kỳ quan trọng, đề phòng trường hợp tầng off-chain hoặc phần mềm ví của người dùng bị can thiệp/tấn công và âm thầm ghép vào một địa chỉ stake lạ của hacker nhằm chiếm đoạt toàn bộ phần thưởng staking tích lũy từ lượng ADA thế chấp.
+> Đây là một lớp phòng vệ thêm, đề phòng trường hợp tầng off-chain hoặc phần mềm ví của người dùng bị can thiệp/tấn công và âm thầm ghép vào một địa chỉ stake lạ của hacker nhằm chiếm đoạt phần thưởng staking tích lũy từ lượng ADA thế chấp.
 
 Ngay sau đó, hợp đồng bóc tách `PositionDatum` từ UTxO vị thế này để trích xuất địa chỉ `owner`, số nợ `stablecoin_amount` và lượng ADA thế chấp `collateral_lovelace`. Số nợ `stablecoin_amount` trong datum bắt buộc phải khớp tuyệt đối với số lượng VNDC mint thực tế (`(4)`):
 
@@ -804,10 +761,10 @@ let position_token_minted = assets.quantity_of(
 
 Về giá trị tài sản trong output (`position_output.value`), hợp đồng bắt buộc vị thế phải chứa đúng 1 `PositionToken` định danh và lượng ADA thế chấp không dưới 10 ADA (`min_collateral_lovelace`).
 
-> [!TIP] Bản chất Độc bản Cục bộ của PositionToken với `has_nft_strict`
-> Mặc dù trên phạm vi toàn mạng Cardano, `PositionToken` là một token có thể thay thế (Fungible Token) vì mỗi khi người vay mở vị thế mới hệ thống lại đúc thêm 1 token, nhưng **trong phạm vi cục bộ của riêng một Script Output này**, việc sử dụng hàm `has_nft_strict(position_output.value, policy_id, position_token_name)` là hoàn toàn chính xác. Hàm này vừa xác nhận UTxO chứa đúng duy nhất 1 `PositionToken`, vừa bảo đảm UTxO hoàn toàn "sạch" (chỉ gồm Lovelace và 1 token định danh, không bị kẻ xấu pha trộn token rác nhằm gây tắc nghẽn giao dịch).
+> [!TIP] Bản chất hàm `has_nft_strict`
+> Tên hàm `has_nft_strict` dễ gây hiểu nhầm vì xét trên toàn mạng, `PositionToken` là một token có thể thay thế (Fungible Token). Tuy nhiên, hàm này chỉ kiểm tra cục bộ bên trong một đầu ra duy nhất: xác nhận UTxO đó chứa đúng 1 `PositionToken` và hoàn toàn "sạch" (chỉ gồm Lovelace và `PositionToken`, không lẫn token rác). Vì mỗi vị thế chỉ gắn đúng 1 token định danh, dùng `has_nft_strict(position_output.value, policy_id, position_token_name)` là phù hợp.
 
-Cuối cùng, nhánh `Mint` kết thúc bằng khối điều kiện `and { ... }` kết hợp chặt chẽ toàn bộ **8 tiêu chí an toàn cốt lõi**, đánh số thứ tự từ `(1)` đến `(8)` khớp 1-1 với sơ đồ Checklist:
+Cuối cùng, nhánh `Mint` kết thúc bằng khối điều kiện `and { ... }` kết hợp **8 tiêu chí an toàn**, đánh số thứ tự từ `(1)` đến `(8)` khớp 1-1 với sơ đồ Checklist:
 
 ```rust
 // Trích từ onchain/validators/stablecoin.ak:
@@ -894,29 +851,9 @@ Cuối cùng, nó kiểm tra giao dịch có đốt đúng số lượng VNDC n�
 
 Hành động `Burn` cho phép chủ vị thế chủ động thanh toán toàn bộ khoản nợ VNDC để giải chấp và nhận lại toàn bộ tài sản thế chấp ADA của mình.
 
-#### 2.6.1. Sơ đồ Mindmap Checklist BURN
+#### Phân tích Chi tiết Logic Nghiệp vụ & Mã nguồn
 
-```mermaid
-mindmap
-  root(("Checklist BURN"))
-    ["1. Inputs"]
-      ["Duy nhất 1 Script Input (Position UTxO)"]
-      ["Đọc PositionDatum (owner)"]
-    ["2. Outputs"]
-      ["Thu phí dev >= calculate_dev_fee(collateral)"]
-      ["Số ADA còn lại hoàn trả cho Owner"]
-    ["3. Mint & Burn"]
-      ["Chỉ mint/burn đúng 2 token dưới policy"]
-      ["(Lượng đốt VNDC và PositionToken do spend handler kiểm soát)"]
-    ["4. Validity Range & Ref Inputs"]
-      ["Không cần Oracle (tất toán nợ gốc độc lập tỷ giá)"]
-    ["5. Signatures"]
-      ["Chủ vị thế (owner) bắt buộc phải ký"]
-```
-
-#### 2.6.2. Phân tích Chi tiết Logic Nghiệp vụ & Mã nguồn
-
-Khi chủ vị thế tất toán nợ để thu hồi ADA, hợp đồng lọc danh sách `inputs` để đảm bảo giao dịch tiêu thị duy nhất 1 UTxO từ Script. Từ đó nó chắc chắn `spend` handler cũng được kích hoạt. Từ đó có thể bỏ qua các kiểm tra đã thực hiện ở `spend`. Tiếp theo, trích xuất địa chỉ `owner` và tính phí dev:
+Khi chủ vị thế tất toán nợ để thu hồi ADA, hợp đồng lọc danh sách `inputs` để đảm bảo giao dịch tiêu thụ duy nhất 1 UTxO từ Script. Từ đó nó chắc chắn `spend` handler cũng được kích hoạt, nên có thể bỏ qua các kiểm tra đã thực hiện ở `spend`. Tiếp theo, trích xuất địa chỉ `owner` và tính phí dev:
 
 ```rust
 // Trích từ onchain/validators/stablecoin.ak:
@@ -969,7 +906,7 @@ fn paid_enough(
 }
 ```
 
-Cuối cùng, khối `and { ... }` ràng buộc chữ ký của `owner` và kiểm tra phí dev đã được chuyển khoản đầy đủ (việc đốt nợ và đốt PositionToken đã được `spend` handler đảm bảo):
+Cuối cùng, khối `and { ... }` ràng buộc chữ ký của `owner` và kiểm tra phí dev đã được chuyển đầy đủ (việc đốt nợ và đốt PositionToken đã được `spend` handler đảm bảo):
 
 ```rust
 // Trích từ onchain/validators/stablecoin.ak:
@@ -988,33 +925,9 @@ Cuối cùng, khối `and { ... }` ràng buộc chữ ký của `owner` và ki�
 
 Hành động `Liquidate` cho phép bất kỳ ai (Liquidator) thanh toán khoản nợ VNDC thay cho một vị thế bị thủng ngưỡng an toàn ($CR < 150\%$) để nhận phần thưởng khuyến khích bằng ADA thế chấp.
 
-#### 2.7.1. Sơ đồ Mindmap Checklist LIQUIDATE
+#### Phân tích Chi tiết Logic Nghiệp vụ & Mã nguồn
 
-```mermaid
-mindmap
-  root(("Checklist LIQUIDATE"))
-    ["1. Inputs"]
-      ["Duy nhất 1 Script Input (Position UTxO dưới chuẩn)"]
-      ["Chứa đúng 1 PositionToken"]
-      ["Đọc PositionDatum (owner, stablecoin_amount)"]
-    ["2. Outputs"]
-      ["Phân phối tài sản theo mô hình thác nước Waterfall"]
-      ["Nộp phí dev (nếu extra_value >= dev_fee)"]
-      ["Hoàn trả dư nợ cho Owner (nếu refund >= 1 ADA)"]
-      ["Phần ADA còn lại + 2% thưởng thuộc về Liquidator"]
-    ["3. Mint & Burn"]
-      ["Chỉ mint/burn đúng 2 token dưới policy"]
-      ["(Lượng đốt VNDC và PositionToken do spend handler kiểm soát)"]
-    ["4. Reference Inputs"]
-      ["Đọc Oracle UTxO tại Enterprise Address"]
-      ["Xác thực CR < 150% (is_liquidatable == true)"]
-    ["5. Signatures"]
-      ["Liquidator ký (KHÔNG cần chữ ký Owner do cưỡng chế)"]
-```
-
-#### 2.7.2. Phân tích Chi tiết Logic Nghiệp vụ & Mã nguồn
-
-Tương tự như `Burn`, hành động `Liquidate` cũng cần đảm bảo giao dịch tiêu thị đúng một UTxO từ Script để chắc chắn `spend` handler cũng được kích hoạt.
+Tương tự như `Burn`, hành động `Liquidate` cũng cần đảm bảo giao dịch tiêu thụ đúng một UTxO từ Script để chắc chắn `spend` handler cũng được kích hoạt.
 Điểm khác biệt là nó cần đọc tỷ giá mới nhất từ Oracle để xác nhận tình trạng vị thế và tính toán phân phối ADA:
 
 ```rust
@@ -1077,13 +990,11 @@ Hợp đồng gọi `calculate_liquidation_distribution` để tính toán phầ
 ```
 
 > [!WARNING] Phòng chống Lỗ hổng Double Satisfaction Attack
-> Việc rẽ nhánh khi `dev_address == owner` là một biện pháp kỹ thuật kinh điển trên mô hình eUTxO nhằm ngăn chặn triệt để lỗ hổng **Double Satisfaction**.
+> Việc rẽ nhánh khi `dev_address == owner` là một biện pháp kỹ thuật nhằm ngăn chặn lỗ hổng **Double Satisfaction**.
 > 
-> Nếu hợp đồng kiểm tra riêng rẽ hai lần `paid_enough(outputs, dev_address, dev_fee) && paid_enough(outputs, owner, owner_refund)` trong trường hợp `dev_address` và `owner` vô tình trùng một địa chỉ ví: Kẻ thanh lý gian lận (Liquidator) chỉ cần tạo **duy nhất 1 output** gửi về địa chỉ này với số tiền bằng $\max(\text{dev\_fee}, \text{owner\_refund})$. Khi đó, cả hai hàm `paid_enough` độc lập đều cùng quét qua output đó và đều thỏa mãn trả về `True`! Kẻ thanh lý sẽ chiếm đoạt trọn vẹn khoản tiền còn lại thay vì phải thanh toán đầy đủ cả hai nghĩa vụ tài chính.
+> Nếu hợp đồng chỉ kiểm tra riêng rẽ cho từng khoản `paid_enough(outputs, dev_address, dev_fee) && paid_enough(outputs, owner, owner_refund)`, thì trong trường hợp `dev_address` và `owner` trùng nhau, người thanh lý gian lận chỉ cần tạo **duy nhất 1 output** gửi về địa chỉ này với số tiền bằng $\max(\text{dev\_fee}, \text{owner\_refund})$. Khi đó, cả hai hàm `paid_enough` độc lập đều cùng quét qua output đó và đều thỏa mãn. Kẻ thanh lý sẽ chiếm đoạt trọn vẹn khoản tiền còn lại thay vì phải thanh toán đầy đủ cả hai nghĩa vụ tài chính.
 > 
-> Bằng cách gom lại thành một lần kiểm tra duy nhất trên tổng số tiền:
-> `paid_enough(outputs, dev_address, dev_fee + owner_refund)`
-> hợp đồng bắt buộc tổng số Lovelace thực nhận tại địa chỉ đó phải đạt tối thiểu bằng tổng giá trị của cả hai khoản, loại bỏ hoàn toàn khả năng bị khai thác lỗ hổng Double Satisfaction.
+> Bằng cách gom lại thành một lần kiểm tra duy nhất trên tổng số tiền trong nhánh `dev_address == owner`, hợp đồng bắt buộc tổng số Lovelace thực nhận tại địa chỉ đó phải đạt tối thiểu bằng tổng giá trị của cả hai khoản, loại bỏ hoàn toàn khả năng bị khai thác lỗ hổng Double Satisfaction trên.
 
 Cuối cùng, khối `and { ... }` xác nhận vị thế thực sự rơi vào diện thanh lý và các output phân chia tài sản chuẩn xác:
 
@@ -1281,12 +1192,12 @@ Như vậy, chúng ta đã hoàn thành Bài 2 với việc xây dựng trọn v
 Ở Bài 2, chúng ta đã hoàn thiện hợp đồng thông minh on-chain. Trong bài này, chúng ta sẽ tìm hiểu cách kết nối hợp đồng với giao diện người dùng Next.js thông qua tầng Off-chain SDK (MeshJS), quản lý vòng đời giao dịch đầu-cuối cho cả Người dùng lẫn Quản trị viên (Admin), và thực hành mở rộng các tính năng mới cho hệ thống Stablecoin VNDC.
 
 > ### Mục lục bài học
-> 1. [Trải nghiệm dApp (Kịch bản Demo Thực tế)](#1-trải-nghiệm-dapp-kịch-bản-demo-thực-tế)
+> 1. [Trải nghiệm dApp](#1-trải-nghiệm-dapp)
 > 2. [Tương tác Frontend & Off-chain SDK](#2-tương-tác-frontend--off-chain-sdk)
 >    - 2.1. [Các Component Giao diện (Next.js)](#21-các-component-giao-diện-nextjs)
->    - 2.2. [Cấu trúc Tầng SDK Ngoài Chuỗi (MeshJS)](#22-cấu-trúc-tầng-sdk-ngoài-chuỗi-meshjs)
->    - 2.3. [Chu trình Điều phối Giao dịch & Quản trị Tiến trình (`useTxSubmit`)](#23-chu-trình-điều-phối-giao-dịch--quản-trị-tiến-trình-usetxsubmit)
-> 3. [Chi tiết Triển khai Mã nguồn (Frontend ↔ SDK)](#3-chi-tiết-triển-khai-mã-nguồn-frontend--sdk)
+>    - 2.2. [Tầng Xử lý Ngoài chuỗi (Off-chain SDK - MeshJS)](#22-tầng-xử-lý-ngoài-chuỗi-off-chain-sdk---meshjs)
+>    - 2.3. [Chu trình Điều phối Giao dịch & Quản lý Tiến trình (`useTxSubmit`)](#23-chu-trình-điều-phối-giao-dịch--quản-lý-tiến-trình-usetxsubmit)
+> 3. [Chi tiết Triển khai Mã nguồn (Frontend ↔ Off-chain)](#3-chi-tiết-triển-khai-mã-nguồn-frontend--off-chain)
 >    - 3.1. [Query Oracle: Đọc Tỷ giá ADA/VND Thời gian thực (`getOracleInfo`)](#31-query-oracle-đọc-tỷ-giá-adavnd-thời-gian-thực-getoracleinfo)
 >    - 3.2. [MINT: Mở Vị thế Thế chấp & Đúc VNDC (`mintStablecoinTx`)](#32-mint-mở-vị-thế-thế-chấp--đúc-vndc-mintstablecointx)
 >    - 3.3. [Query Position: Quét Vị thế qua State Thread Token (`getAllPositions`)](#33-query-position-quét-vị-thế-qua-state-thread-token-getallpositions)
@@ -1294,7 +1205,7 @@ Như vậy, chúng ta đã hoàn thành Bài 2 với việc xây dựng trọn v
 >    - 3.5. [LIQUIDATE: Thanh lý Vị thế Vi phạm An toàn (`liquidateTx`)](#35-liquidate-thanh-lý-vị-thế-vi-phạm-an-toàn-liquidatetx)
 >    - 3.6. [Deploy Hệ thống (Admin - `deployTx`)](#36-deploy-hệ-thống-admin---deploytx)
 >    - 3.7. [Cập nhật Oracle (Admin - `updateOracleTx`)](#37-cập-nhật-oracle-admin---updateoracletx)
->    - 3.8. [Xóa Oracle & Cơ chế Đóng Hệ thống Vĩnh viễn (Admin - `deleteOracleTx`)](#38-xóa-oracle--cơ-chế-đóng-hệ-thống-vĩnh-viễn-admin---deleteoracletx)
+>    - 3.8. [Xóa Oracle & Đóng Hệ thống (Admin - `deleteOracleTx`)](#38-xóa-oracle--đóng-hệ-thống-admin---deleteoracletx)
 > 4. [Bài tập Thực hành Mở rộng](#4-bài-tập-thực-hành-mở-rộng)
 > 5. [Tài liệu Tham khảo](#5-tài-liệu-tham-khảo)
 
@@ -1338,7 +1249,7 @@ Lớp Off-chain đóng vai trò cầu nối nghiệp vụ giữa giao diện ng�
 
 ---
 
-### 2.3. Chu trình Điều phối Giao dịch & Quản trị Tiến trình (`useTxSubmit`)
+### 2.3. Chu trình Điều phối Giao dịch & Quản lý Tiến trình (`useTxSubmit`)
 
 Mọi giao dịch trong dApp đều tuân thủ chu trình 4 bước chuẩn mực thông qua custom hook `useTxSubmit.ts`:
 
@@ -1391,7 +1302,7 @@ Khi một giao dịch đang được thực thi (`isLocked = isProcessing || isT
 
 ---
 
-## 3. Chi tiết Triển khai Mã nguồn (Frontend ↔ SDK)
+## 3. Chi tiết Triển khai Mã nguồn (Frontend ↔ Off-chain)
 
 Trong phần này, chúng ta sẽ đi sâu vào cấu trúc mã nguồn thực tế của từng hàm nghiệp vụ, theo đúng chu trình vận hành tự nhiên của dApp:
 
@@ -1454,7 +1365,7 @@ if (attempt < maxRetries) {
 ### 3.2. MINT: Mở Vị thế Thế chấp & Đúc VNDC (`mintStablecoinTx`)
 
 Khi người dùng nhấn nút mở vị thế trên giao diện, hệ thống không dùng lại tỷ giá lưu tạm trong State React mà gọi trực tiếp `getOracleInfo` để truy vấn Oracle UTxO mới nhất từ mạng lưới (**Just-in-Time Oracle Fetching**). Kỹ thuật này giải quyết 2 bài toán sống còn:
-- **Ngăn ngừa lỗi UTxO không hợp lệ:** Đảm bảo Reference Input (`CIP-31`) đưa vào giao dịch là UTxO Oracle đang tồn tại trên chuỗi (tránh bị tiêu thụ bởi giao dịch cập nhật giá vừa diễn ra).
+- **Ngăn ngừa lỗi UTxO không hợp lệ:** Đảm bảo Reference Input đưa vào giao dịch là UTxO Oracle đang tồn tại trên chuỗi (tránh bị tiêu thụ bởi giao dịch cập nhật giá vừa diễn ra).
 - **Kiểm tra trước điều kiện an toàn (Pre-validation):** Tính toán lại hạn mức vay tối đa theo tỷ giá thời gian thực, ngăn chặn giao dịch thất bại gây lãng phí phí mạng nếu tỷ giá biến động khiến $\text{CR} < 150\%$:
 
 ```typescript
@@ -1698,7 +1609,7 @@ builder.changeAddress(changeAddress);
 
 Trước khi dApp đi vào hoạt động, Quản trị viên (Operator) kích hoạt hàm `deployTx` để thiết lập toàn bộ hạ tầng trong cùng một giao dịch duy nhất:
 
-#### Bước 1: Tiêu thụ UTxO tham số & Mint Oracle NFT One-shot
+#### Tiêu thụ UTxO tham số & Mint Oracle NFT One-shot
 Chọn một UTxO cụ thể trong ví làm tham số áp vào script Oracle. Việc tiêu thụ UTxO này đảm bảo `OracleNFT` chỉ có thể được đúc duy nhất một lần (One-shot Minting Policy):
 
 ```typescript
@@ -1712,8 +1623,8 @@ txBuilder
   .requiredSignerHash(pubKeyHash);
 ```
 
-#### Bước 2: Khởi tạo Oracle UTxO mang Datum tỷ giá ban đầu
-Khóa `OracleNFT` tại địa chỉ hợp đồng Oracle kèm Inline Datum chứa tỷ giá ADA/VND khởi điểm (ví dụ: $1 \text{ ADA} = 20.000 \text{ VND}$):
+#### Khởi tạo Oracle UTxO mang Datum tỷ giá ban đầu
+Khóa `OracleNFT` tại địa chỉ hợp đồng Oracle kèm Inline Datum chứa tỷ giá ADA/VND khởi điểm (ví dụ: $1 \text{ ADA} = 20,000 \text{ VND}$):
 
 ```typescript
 // Trích từ offchain/src/transactions-admin.ts:
@@ -1725,8 +1636,8 @@ txBuilder
   .txOutInlineDatumValue(mConStr0([initialRate]));
 ```
 
-#### Bước 3: Triển khai 2 Reference Script UTxOs tại địa chỉ Always-fail
-Để đảm bảo 2 Reference Script tồn tại bất biến trên mạng lưới và không một ai (kể cả Admin) có thể rút trộm hoặc tiêu hủy làm hỏng dApp, hệ thống khóa chúng tại địa chỉ **Always-fail**. Địa chỉ này được khởi tạo cực kỳ nhanh gọn bằng Native Script với ràng buộc thời gian hợp lệ trước `slot 0` (`{ type: "before", slot: "0" }`) — một điều kiện vĩnh viễn không bao giờ thỏa mãn:
+#### Triển khai 2 Reference Script UTxOs tại địa chỉ Always-fail
+Để đảm bảo 2 Reference Script tồn tại bất biến trên mạng lưới và không một ai (kể cả Admin) có thể rút trộm hoặc tiêu hủy làm hỏng dApp, hệ thống khóa chúng tại địa chỉ **Always-fail**. Địa chỉ này được khởi tạo cực kỳ nhanh gọn bằng Native Script với ràng buộc thời gian hợp lệ trước slot 0 (`{ type: "before", slot: "0" }`) — một điều kiện vĩnh viễn không bao giờ thỏa mãn:
 
 ```typescript
 // Trích từ offchain/src/transactions-admin.ts:
@@ -1796,7 +1707,7 @@ Bên cạnh khởi tạo và cập nhật, hệ thống quản trị còn cung c
 - Giao dịch này tiêu thụ Oracle UTxO với Redeemer `Action::Delete` và **đốt vĩnh viễn** Oracle NFT (được kiểm soát bởi chữ ký của `operatorPkh`).
 - Vì Oracle NFT là **One-Shot Token** chỉ có thể đúc 1 lần duy nhất, một khi đã bị đốt thì **vĩnh viễn không thể tái tạo lại Oracle UTxO**. Hệ quả là:
   - Không còn tỷ giá tham chiếu, **toàn bộ hoạt động mở vị thế mới (`Mint`) hoặc thanh lý (`Liquidate`) đều bị vô hiệu hóa hoàn toàn**.
-  - Ngược lại, hành động **`burnStablecoinTx` (giải chấp vị thế) hoàn toàn độc lập với Oracle**, chỉ cần trả đủ nợ trên Datum và phí dev. Do đó, người dùng vẫn luôn có thể chủ động trả nợ để rút lại toàn bộ tài sản thế chấp ADA về ví mà không bị giam vốn. Giao thức chuyển hoàn toàn sang trạng thái chỉ cho phép rút vốn an toàn.
+  - Ngược lại, hành động **`Burn` (giải chấp vị thế) hoàn toàn độc lập với Oracle**, chỉ cần trả đủ nợ trên Datum và phí dev. Do đó, người dùng vẫn luôn có thể chủ động trả nợ để rút lại toàn bộ tài sản thế chấp ADA về ví mà không bị giam vốn. Giao thức chuyển hoàn toàn sang trạng thái chỉ cho phép rút vốn an toàn.
 
 ```typescript
 // Trích từ offchain/src/transactions-admin.ts:
@@ -1865,19 +1776,21 @@ Như vậy, chúng ta đã hoàn thành Bài 3 với toàn bộ mã nguồn tíc
 Toàn bộ hệ thống kiểm thử ngoài chuỗi trong dự án được tổ chức và điều phối bởi **Vitest** — test runner thế hệ mới xây dựng trên nền tảng Vite/ESM với tốc độ thực thi in-memory siêu tốc, tương thích tự nhiên với TypeScript và cung cấp bộ công cụ mocking toàn diện (`vi`). Vitest đóng vai trò khung điều phối trung tâm, kết hợp chặt chẽ cùng bộ ba kiểm thử ngoại tuyến của Cardano MeshJS (`OfflineFetcher`, `TxTester`, `OfflineEvaluatorScalus`) và framework kiểm thử thuộc tính toán học `fast-check` để mang lại quy trình kiểm chứng toàn diện từ Unit Test nghiệp vụ đến Property-Based Test toán học.
 
 > ### Mục lục bài học
-> 1. [Kiểm thử Off-chain cục bộ với Vitest & MeshJS](#1-kiểm-thử-off-chain-cục-bộ-với-vitest--meshjs)
->    - 1.1. [Tổng quan Kiến trúc: Vitest, `OfflineFetcher`, `TxTester` & `OfflineEvaluatorScalus`](#11-tổng-quan-kiến-trúc-vitest-offlinefetcher-txtester--offlineevaluatorscalus)
->    - 1.2. [Unit Test chức năng Query với `OfflineFetcher`](#12-unit-test-chức-năng-query-với-offlinefetcher)
->    - 1.3. [Nền tảng Khởi tạo & Quy trình Kiểm thử Giao dịch Off-chain](#13-nền-tảng-khởi-tạo--quy-trình-kiểm-thử-giao-dịch-off-chain)
-> 2. [Property-Based Testing Ngoài Chuỗi với `fast-check`](#2-property-based-testing-ngoài-chuỗi-với-fast-check)
->    - 2.1. [Sự khác biệt giữa Unit Testing và Property-Based Testing](#21-sự-khác-biệt-giữa-unit-testing-và-property-based-testing)
->    - 2.2. [Hiện thực Hóa 10 Thuộc tính Bất biến Toán học (Properties P1 → P10)](#22-hiện-thực-hóa-10-thuộc-tính-bất-biến-toán-học-properties-p1--p10)
-> 3. [Tổng kết Module 09](#3-tổng-kết-module-09)
-> 4. [Tài liệu Tham khảo](#4-tài-liệu-tham-khảo)
+> 1. [Kiểm thử off-chain cục bộ với Vitest & MeshJS](#1-kiểm-thử-off-chain-cục-bộ-với-vitest--meshjs)
+>    - 1.1. [Tổng quan kiến trúc: Vitest, `OfflineFetcher`, `TxTester` & `OfflineEvaluatorScalus`](#11-tổng-quan-kiến-trúc-vitest-offlinefetcher-txtester--offlineevaluatorscalus)
+>    - 1.2. [Unit test chức năng Query với `OfflineFetcher` và Mock Blockfrost REST API](#12-unit-test-chức-năng-query-với-offlinefetcher-và-mock-blockfrost-rest-api)
+>    - 1.3. [Nền tảng khởi tạo & quy trình kiểm thử giao dịch off-chain](#13-nền-tảng-khởi-tạo--quy-trình-kiểm-thử-giao-dịch-off-chain)
+> 2. [Off-chain Property-Based Testing với `fast-check`](#2-off-chain-property-based-testing-với-fast-check)
+>    - 2.1. [Sự khác biệt giữa Unit Testing và Property-Based Testing (PBT)](#21-sự-khác-biệt-giữa-unit-testing-và-property-based-testing-pbt)
+>    - 2.2. [Kiến trúc & cú pháp cốt lõi của `fast-check`](#22-kiến-trúc--cú-pháp-cốt-lõi-của-fast-check)
+>    - 2.3. [Triển khai Property-Based Testing](#23-triển-khai-property-based-testing)
+> 3. [Bài tập thực hành](#3-bài-tập-thực-hành)
+> 4. [Tài liệu tham khảo](#4-tài-liệu-tham-khảo)
+> 5. [Tổng kết Module 09](#5-tổng-kết-module-09)
 
 ---
 
-## 1. Kiểm thử Off-chain cục bộ với Vitest & MeshJS
+## 1. Kiểm thử off-chain cục bộ với Vitest & MeshJS
 
 Trong phát triển dApp, các bài kiểm thử đơn vị (unit test) đòi hỏi môi trường chạy **nhanh, gọn nhẹ, độc lập và có tính lặp lại tuyệt đối** — tránh việc chờ block xác nhận, nghẽn giới hạn truy vấn API ngoài hay phụ thuộc vào số dư tADA trên Testnet. 
 
@@ -1885,7 +1798,9 @@ Quy trình kiểm thử ngoài chuỗi của chúng ta được chia thành hai 
 - **Tầng Điều phối & Mocking (Test Runner):** Sử dụng **Vitest** làm khung điều phối trung tâm. Vitest chịu trách nhiệm khám phá test suites, thực thi mã nguồn TypeScript trực tiếp trong bộ nhớ (in-memory execution), cung cấp cấu trúc `describe`/`it`, các hàm so khớp `expect`, và cơ chế mock môi trường (`vi.stubGlobal`, `vi.fn`) để cô lập mã nguồn khỏi các dịch vụ bên ngoài.
 - **Tầng Giả lập Blockchain Cardano:** Sử dụng bộ ba công cụ offline của MeshJS (`OfflineFetcher`, `TxTester`, `OfflineEvaluatorScalus`) để mô phỏng hoàn chỉnh sổ cái eUTxO, cấu trúc giao dịch và máy ảo Plutus V3 mà không cần khởi chạy một Cardano Node thực tế.
 
-### 1.1. Tổng quan Kiến trúc: Vitest, `OfflineFetcher`, `TxTester` & `OfflineEvaluatorScalus`
+![Kiến trúc Kiểm thử Ngoài Chuỗi](../resources/lesson-04-testing-architecture.png)
+
+### 1.1. Tổng quan kiến trúc: Vitest, `OfflineFetcher`, `TxTester` & `OfflineEvaluatorScalus`
 
 Trước khi đi vào các test case, cần phân biệt rõ vai trò của từng công cụ trong kiến trúc kiểm thử:
 
@@ -1896,19 +1811,17 @@ Trước khi đi vào các test case, cần phân biệt rõ vai trò của từ
 | **`TxTester`** | `@meshsdk/core` | Kiểm chứng **cấu trúc off-chain** của `txBuilder.meshTxBuilderBody` bằng các assertion khai báo (`keySigned`, `tokenMinted`, `outputsAt`, `outputsValue`, `checkPolicyOnlyBurn`). | Xác nhận hàm dựng giao dịch (`mintStablecoinTx`, `deployTx`...) gắn đúng người ký, đúng số lượng token mint/burn và đúng giá trị tại địa chỉ nhận. |
 | **`OfflineEvaluatorScalus`** | `@meshsdk/core-cst` | Cài đặt `IEvaluator` tích hợp trực tiếp **Scalus VM** (chạy trên JS/Node qua Scala.js, không cần gọi API ngoài), thực thi bytecode Plutus V1/V2/V3 gắn trong giao dịch hoặc Reference Script UTxO và trả về ExUnits hoặc ném lỗi khi validator từ chối. | **Được dùng làm Evaluator chính** cho toàn bộ giao dịch có tương tác với hợp đồng. |
 
-![Kiến trúc Kiểm thử Off-chain với Vitest & MeshJS](../resources/lesson-04-testing-architecture.png)
-
 > [!TIP]
 > Ngoài 3 thành phần cốt lõi trên, MeshJS còn cung cấp **`OfflineEvaluator`** (gói `@meshsdk/core-csl`, cài đặt `IEvaluator` thay thế dựa trên Cardano Serialization Lib / WASM), **`TxParser`** (parse ngược raw `txHex` thành `MeshTxBuilderBody` để dùng với `TxTester`) và **`ScalusEmulator`** (mô phỏng sổ cái nhiều block nối tiếp qua `submitTx` cho các kịch bản đa bước liên hoàn như Mint $\rightarrow$ Admin hạ giá Oracle $\rightarrow$ Bot Liquidate).
 
 ---
 
-### 1.2. Unit Test chức năng Query với `OfflineFetcher` và Mock Blockfrost REST API
+### 1.2. Unit test chức năng Query với `OfflineFetcher` và Mock Blockfrost REST API
 
 Các hàm truy vấn ở `offchain/src/queries.ts` chỉ đọc UTxO và giải mã Inline Datum — không dựng giao dịch và không chạy Plutus script. Vì vậy, bài test trong `offchain/tests/queries.test.ts` **chỉ cần khởi tạo một `OfflineFetcher` tối giản** và nạp danh sách UTxO giả lập (không cần `ProtocolParameters`, `CostModels`, Mock Wallet hay `OfflineEvaluatorScalus`).
 
-#### Các hàm Helper Giả lập Dữ liệu
-Trước, chúng ta xây dựng 3 hàm helper phục vụ việc giả lập dữ liệu:
+#### Các hàm helper giả lập dữ liệu
+Trước hết, chúng ta xây dựng 3 hàm helper phục vụ việc giả lập dữ liệu:
 
 1. **`makeUtxo`**: Tạo đối tượng `UTxO` chuẩn MeshJS:
 ```typescript
@@ -1956,7 +1869,7 @@ function createFetcher(allUtxos: UTxO[]) {
 }
 ```
 
-#### Demo Test Case: Tìm Đúng Oracle UTxO (`getOracleInfo`)
+#### Demo test case: Tìm đúng Oracle UTxO (`getOracleInfo`)
 Trong test case đầu tiên của `getOracleInfo`, ta nạp cả UTxO không mang NFT lẫn UTxO Oracle hợp lệ (`oracleUnit`, `ORACLE_RATE = 25_000n`) để chứng minh hàm query lọc đúng State Thread NFT và giải mã tỷ giá:
 
 ```typescript
@@ -1998,7 +1911,7 @@ it("tìm đúng Oracle UTxO mang NFT và có tỷ giá dương", async () => {
 
 Chỉ với vài dòng thiết lập cục bộ, test xác nhận đồng thời hai điều kiện: bỏ qua UTxO giả mạo không mang State Thread NFT và giải mã chính xác tỷ giá từ Inline Datum.
 
-#### Demo Mock Blockfrost REST API với `vi.stubGlobal` (Test Case 2)
+#### Demo mock Blockfrost REST API với `vi.stubGlobal`
 
 Với các hàm gọi trực tiếp REST API như `getAllPositions`, chúng ta dùng `vi.stubGlobal("fetch", ...)` của Vitest để giả lập payload JSON từ Blockfrost mà không cần kết nối mạng. Test case dưới đây kiểm tra cơ chế lọc vị thế hợp lệ: nhận 4 UTxO giả lập nhưng chỉ giữ lại 2 vị thế hợp lệ (loại bỏ UTxO thiếu `PositionToken` và UTxO nằm ở ví cá nhân thay vì Script), đồng thời tính toán chính xác tỷ lệ thế chấp ($\text{CR}$) và cờ thanh lý (`isLiquidatable`):
 
@@ -2046,7 +1959,7 @@ it("phân tích danh sách vị thế, tính đúng các chỉ số và lọc b�
 > [!TIP]
 > Trong hook `afterEach` của Vitest, chúng ta gọi `vi.restoreAllMocks()` và `vi.unstubAllGlobals()` để hoàn trả `fetch` về trạng thái ban đầu, tránh việc dữ liệu mock bị rò rỉ sang các test case khác.
 
-#### Danh mục Toàn bộ 14 Test Cases của Queries (`offchain/tests/queries.test.ts`)
+#### Danh mục toàn bộ 14 test cases của Queries (`offchain/tests/queries.test.ts`)
 Test suite `queries` bao phủ toàn bộ 14 kịch bản kiểm thử nhằm bảo chứng tính toàn vẹn của dữ liệu đọc từ sổ cái và khả năng chịu lỗi mạng của dApp, được phân loại thành 3 nhóm nghiệp vụ chính:
 
 | STT | Kịch bản kiểm thử (`it`) | Nhóm hàm | Kỹ thuật Giả lập | Quy tắc & Bẫy lỗi kiểm chứng |
@@ -2068,7 +1981,7 @@ Test suite `queries` bao phủ toàn bộ 14 kịch bản kiểm thử nhằm b�
 
 ---
 
-### 1.3. Nền tảng Khởi tạo & Quy trình Kiểm thử Giao dịch Off-chain
+### 1.3. Nền tảng khởi tạo & quy trình kiểm thử giao dịch off-chain
 
 Khác với các hàm query chỉ đọc UTxO và giải mã Datum, việc kiểm thử một hàm dựng giao dịch (như `mintStablecoinTx`, `burnStablecoinTx`, `deployTx`...) phức tạp hơn nhiều. Để kiểm thử một giao dịch tương tác với hợp đồng thông minh trên môi trường offline, chúng ta cần mô phỏng đầy đủ **hai thành phần cốt lõi**:
 
@@ -2082,8 +1995,8 @@ Khác với các hàm query chỉ đọc UTxO và giải mã Datum, việc kiể
 
 Toàn bộ thiết lập hạ tầng được đóng gói tại `offchain/tests/helpers/offline-env.ts` với hai hàm cốt lõi: `createMockWallet` và `createOfflineEnv`.
 
-#### a. Chi tiết Khởi tạo Môi trường: `createMockWallet` & `createOfflineEnv`
-##### Giả lập Ví Trình duyệt (`createMockWallet`)
+#### a. Chi tiết khởi tạo môi trường: `createMockWallet` & `createOfflineEnv`
+##### Giả lập ví trình duyệt (`createMockWallet`)
 Hàm `createMockWallet` giả lập một ví CIP-30 tối giản, cung cấp 4 phương thức mà `MeshTxBuilder` cần:
 
 ```typescript
@@ -2102,7 +2015,7 @@ export function createMockWallet(
 }
 ```
 
-##### Giả lập Sổ cái & Máy ảo Plutus (`createOfflineEnv`)
+##### Giả lập sổ cái & máy ảo Plutus (`createOfflineEnv`)
 ```typescript
 // Trích từ offchain/tests/helpers/offline-env.ts:
 export function createOfflineEnv(extraUtxos: UTxO[] = [], includeRefScripts = true) {
@@ -2148,124 +2061,227 @@ Mỗi thành phần trong hàm khởi tạo trên đảm nhiệm một nhiệm v
   - Sử dụng Scalus VM biên dịch sang JavaScript để thực thi bytecode Plutus V3 ngay trên tiến trình Node.js.
   - Thẩm tra toàn bộ logic on-chain của validator và đo lường chính xác ngân sách Execution Units (`mem` và `steps`).
 
-- **Factory `createTxBuilder()` — Đồng nhất quy trình tạo giao dịch cho cả Positive & Negative:**
-  - Không truyền `evaluator` vào `MeshTxBuilder({ fetcher })`. Khi không có evaluator, phương thức `.complete()` của builder sẽ sinh chuỗi `txHex` nhanh chóng với ExUnits danh nghĩa mà không chạy ngầm Plutus VM.
-  - Giải pháp này mang lại hai lợi ích vượt trội:
-    1. **Loại bỏ việc chạy Plutus VM thừa thãi 2 lần:** Ở các ca Positive, nếu gắn evaluator vào builder thì Plutus VM sẽ chạy 1 lần lúc build để ước lượng phí, rồi lại chạy lần 2 khi gọi `evaluator.evaluateTx(txHex)`. Bằng cách chỉ chạy 1 lần ở bước thẩm định cuối, test suite chạy nhanh và thanh thoát hơn.
-    2. **Đồng nhất quy trình cho cả ca vi phạm (Negative On-chain):** Builder luôn xuất ra được chuỗi `txHex` bất kể giao dịch đúng hay sai logic hợp đồng. Sau đó, chuỗi `txHex` được đưa vào `evaluator.evaluateTx(txHex)` để Plutus VM trực tiếp thẩm tra và ném lỗi từ chối, giúp test case kiểm chứng bằng `await expect(evaluator.evaluateTx(txHex)).rejects.toThrow()`.
+- **Hàm Factory `createTxBuilder()` — Cung cấp Fresh Instance cho mỗi giao dịch:**
+  - `MeshTxBuilder` là một đối tượng có trạng thái nội tại (*stateful builder*), lưu trữ tích lũy các inputs, outputs và redeemer trong `meshTxBuilderBody`.
+  - Việc trả về một hàm Factory `() => new MeshTxBuilder({ fetcher })` bảo đảm mỗi lần dựng giao dịch luôn tạo ra một instance **mới tinh, sạch sẽ (fresh & isolated)**, ngăn chặn triệt để tình trạng rò rỉ hoặc nhiễm bẩn dữ liệu (*state pollution*) giữa các lần gọi, trong khi vẫn chia sẻ chung cùng một kho dữ liệu UTxO và tham số mạng từ `fetcher`.
 
 - **`createMockWallet(...)` — Giả lập Ví trình duyệt CIP-30:**
-  Thay thế các tiện ích mở rộng ví, cung cấp 4 phương thức tối thiểu mà `MeshTxBuilder` yêu cầu: `getChangeAddress` (địa chỉ nhận tiền thừa), `getUtxos` (nguồn tài sản), `getCollateral` (UTxO thế chấp phí) và `signTx` (ký giao dịch giả lập).
+  Thay thế các tiện ích mở rộng ví, cung cấp 4 phương thức tối thiểu mà `MeshTxBuilder` yêu cầu: `getChangeAddress` (địa chỉ nhận tiền thừa), `getUtxos` (nguồn tài sản), `getCollateral` (Collateral UTxO) và `signTx` (ký giao dịch giả lập).
 
 ---
 
-#### b. Quy trình 4 Bước Chuẩn (Standard 4-Step Pipeline) để Xây dựng Test Case Giao dịch
+#### b. Quy trình 4 bước để xây dựng Test Case kiểm thử giao dịch
 
 Dựa trên nền tảng khởi tạo ở trên, mọi test case kiểm thử giao dịch off-chain trong Module 09 đều tuân theo đúng quy trình 4 bước chuẩn mực:
 
-```mermaid
-flowchart LR
-    Step1["<b>Bước 1</b><br/>Chuẩn bị Mock UTxOs<br/>(makeWalletUtxo, makeOracleUtxo)"] --> Step2["<b>Bước 2</b><br/>Khởi tạo Môi trường<br/>(createOfflineEnv + MockWallet)"]
-    Step2 --> Step3["<b>Bước 3</b><br/>Dựng Giao dịch Off-chain<br/>(mintStablecoinTx, burnTx...)"]
-    Step3 --> Step4A["<b>Bước 4.1: Kiểm chứng Cấu trúc</b><br/>TxTester (keySigned, minted, outputs)"]
-    Step3 --> Step4B["<b>Bước 4.2: Thẩm định On-chain</b><br/>OfflineEvaluatorScalus (ExUnits / rejects)"]
-```
+![Quy trình 4 Bước Kiểm thử Giao dịch](../resources/test-tx-process.png)
 
-#### c. Minh họa Chi tiết: Demo Test Case `mintStablecoinTx` (Positive & Negative)
-Trong Positive case của `mintStablecoinTx` (thế chấp `30 ADA`, đúc lượng `VNDC` tối đa kèm `1 PositionToken` về Franken Address):
-- **Bước 1 & 2**: Chuẩn bị các mock UTxO thông qua các hàm tiện ích (`makeOracleUtxo` tạo Oracle UTxO mang NFT và Inline Datum tỷ giá, `makeWalletUtxo` cấp 50 ADA cho ví và `makeCollateralUtxo` tạo 5 ADA ký quỹ script), sau đó nạp vào `createOfflineEnv` và khởi tạo `createMockWallet`.
-- **Bước 3**: Gọi hàm nghiệp vụ ngoài chuỗi `mintStablecoinTx` để dựng giao dịch và nhận về chuỗi `txHex`.
-- **Bước 4**: Kích hoạt cơ chế kiểm tra kép — dùng **`TxTester`** thẩm tra cấu trúc ngoài chuỗi (`keySigned`, `tokenMinted`, `outputsValue`, `outputsEvaluating = 1`), đối chiếu Inline Datum bằng `getOutputInlineDatumsAt`, sau đó nộp `txHex` vào **`evaluator.evaluateTx(txHex)`** để `OfflineEvaluatorScalus` thực thi bytecode `stablecoin.ak` và xác nhận chi phí nằm trong trần ngân sách Cardano:
+1. **Bước 1 — Chuẩn bị Mock UTxOs:** Sử dụng các hàm tiện ích (`makeOracleUtxo`, `makeWalletUtxo`, `makeCollateralUtxo`, ...) để tạo tập eUTxO thử nghiệm với đầy đủ tài sản, inline datum và script references cần thiết.
+2. **Bước 2 — Khởi tạo Môi trường:** Nạp mock UTxOs vào `createOfflineEnv` để thiết lập sổ cái `OfflineFetcher`, cấu hình tham số mạng, Cost Models, máy ảo Plutus `OfflineEvaluatorScalus`, và khởi tạo ví giả lập `createMockWallet`.
+3. **Bước 3 — Dựng Giao dịch Ngoài chuỗi:** Gọi hàm nghiệp vụ off-chain trong SDK (`mintStablecoinTx`, `burnStablecoinTx`, `deployTx`...) để lắp ráp giao dịch và xuất ra chuỗi `txHex`.
+4. **Bước 4 — Cơ chế kiểm tra kép:**
+   - **Bước 4.1 (Kiểm chứng cấu trúc off-chain):** Dùng `TxTester` kiểm tra các assertion khai báo (`keySigned`, `tokenMinted`, `outputsAt`, `outputsValue`, `outputsEvaluating`), đồng thời trích xuất kiểm tra Inline Datum CBOR Hex qua `getOutputInlineDatumsAt`.
+   - **Bước 4.2 (Thẩm định logic on-chain):** Nạp `txHex` vào `evaluator.evaluateTx(txHex)` để máy ảo Scalus VM thực thi bytecode Plutus V3, kiểm tra các Script Purpose tags (`MINT`, `SPEND`) và đo lường ngân sách Execution Units (`mem`, `steps`).
+
+---
+
+#### c. Ba loại kịch bản kiểm thử giao dịch
+
+Tùy theo mục tiêu kiểm chứng, các kịch bản kiểm thử giao dịch off-chain được chia làm ba loại. Mỗi loại sẽ có hành vi điều chỉnh tương ứng trên Quy trình 4 bước:
+
+| Loại Kịch Bản | Mục Tiêu & Bản Chất Kỹ Thuật | Điểm Dừng / Hành Vi Quy Trình 4 Bước | Phương Thức Assertion Kỳ Vọng |
+| :--- | :--- | :--- | :--- |
+| **Positive Test** | **Kiểm thử luồng nghiệp vụ hợp lệ:** Khẳng định người dùng cung cấp đúng tham số thì giao dịch dựng thành công, cấu trúc đúng thiết kế và Smart Contract chấp thuận thực thi. | Thực thi **trọn vẹn cả 4 bước** (Bước 1 $\rightarrow$ Bước 2 $\rightarrow$ Bước 3 $\rightarrow$ Bước 4.1 $\rightarrow$ Bước 4.2). | `expect(tester.success()).toBe(true)` và `evaluator.evaluateTx(txHex)` trả về danh sách `actions` hợp lệ. |
+| **Negative Off-chain** | **Kiểm tra chốt chặn phòng vệ sớm tại SDK (Client-side Guards):** Phát hiện các lỗi nhập liệu hoặc thiếu điều kiện tiên quyết (như ví thiếu tiền, thiếu Collateral, thế chấp dưới sàn 10 ADA) ngay tại hàm off-chain trước khi gửi lên mạng. | **Dừng lại ngay tại Bước 3:** Hàm nghiệp vụ ném lỗi ngoại lệ (*throw exception*) trước khi kịp hoàn tất dựng giao dịch, không tạo ra chuỗi `txHex`. | `await expect(txFunction(...)).rejects.toThrow("Thông báo lỗi")` |
+| **Negative On-chain** | **Kiểm tra khả năng bảo vệ cốt lõi của Smart Contract:** Khẳng định khi người dùng cố tình gian lận vượt qua chốt chặn off-chain (ví dụ over-mint vượt MCR 150%, giả mạo Oracle), validator Plutus V3 on-chain bắt buộc phải từ chối giao dịch. | Giao dịch vẫn dựng thành công `txHex` ở Bước 3. Đi thẳng vào Bước 4.2 (`OfflineEvaluatorScalus`). | `await expect(evaluator.evaluateTx(txHex)).rejects.toThrow()` |
+
+---
+
+#### d. Các ví dụ minh họa test hàm `mintStablecoinTx`
+
+Hãy cùng phân tích 3 kịch bản kiểm thử tiêu biểu cho hàm `mintStablecoinTx` để làm rõ cấu trúc và kỹ thuật thực hiện của từng loại:
+
+##### Ví dụ 1: Positive Test — Đúc VNDC và khóa vị thế hợp lệ
+
+Kịch bản người dùng thế chấp `30 ADA`, đúc lượng `VNDC` tối đa an toàn kèm `1 PositionToken` về địa chỉ Franken Address của hợp đồng:
+- **Bước 1 & 2:** Chuẩn bị các mock UTxO thông qua các hàm tiện ích (`makeOracleUtxo` tạo Oracle UTxO mang NFT và Inline Datum tỷ giá, `makeWalletUtxo` cấp 50 ADA cho ví và `makeCollateralUtxo` tạo 5 ADA ký quỹ script), sau đó nạp vào `createOfflineEnv` và khởi tạo `createMockWallet`.
+- **Bước 3:** Gọi hàm nghiệp vụ ngoài chuỗi `mintStablecoinTx` để dựng giao dịch và nhận về chuỗi `txHex`.
+- **Bước 4:** Kích hoạt cơ chế kiểm tra kép — dùng **`TxTester`** kiểm tra cấu trúc giao dịch ngoài chuỗi (`keySigned`, `tokenMinted`, `outputsValue`, `outputsEvaluating = 1`), đối chiếu Inline Datum bằng `getOutputInlineDatumsAt`, sau đó nộp `txHex` vào **`evaluator.evaluateTx(txHex)`** để `OfflineEvaluatorScalus` thực thi bytecode `stablecoin.ak` và xác nhận chi phí nằm trong trần ngân sách Cardano:
 
 ```typescript
 // Trích từ offchain/tests/transactions-user.test.ts:
-const collateral = 30_000_000n;
-const mintAmount = calcMaxMintable(collateral, ORACLE_RATE);
+it("[Positive] mint VNDC + 1 Position NFT vào địa chỉ hợp đồng kèm Inline Datum thành công", async () => {
+  // 1. CHUẨN BỊ MOCK UTXOS
+  const collateral = 30_000_000n; // 30 ADA thế chấp
+  const mintAmount = calcMaxMintable(collateral, ORACLE_RATE);
 
-const oracleUtxo = makeOracleUtxo(ORACLE_RATE, "1");
-const walletUtxo = makeWalletUtxo(OWNER_ADDRESS, 50_000_000n, [], "c", 0);
-const collateralUtxo = makeCollateralUtxo(OWNER_ADDRESS, "d");
+  const oracleUtxo = makeOracleUtxo(ORACLE_RATE, "1");
+  const walletUtxo = makeWalletUtxo(OWNER_ADDRESS, 50_000_000n, [], "c", 0);
+  const collateralUtxo = makeCollateralUtxo(OWNER_ADDRESS, "d");
 
-const { evaluator, createTxBuilder } = createOfflineEnv([
-  oracleUtxo,
-  walletUtxo,
-  collateralUtxo,
-]);
-const wallet = createMockWallet([walletUtxo], [collateralUtxo], OWNER_ADDRESS);
-const txBuilder = createTxBuilder();
+  // 2. KHỞI TẠO MÔI TRƯỜNG OFFLINE
+  const { evaluator, createTxBuilder } = createOfflineEnv([
+    oracleUtxo,
+    walletUtxo,
+    collateralUtxo,
+  ]);
+  const wallet = createMockWallet([walletUtxo], [collateralUtxo], OWNER_ADDRESS);
+  const txBuilder = createTxBuilder();
 
-const txHex = await mintStablecoinTx(
-  txBuilder,
-  wallet,
-  VNDC_POLICY_ID,
-  oracleUtxo,
-  collateral,
-  mintAmount
-);
-
-const tester = new TxTester(txBuilder.meshTxBuilderBody)
-  .keySigned(OWNER_PKH)
-  .tokenMinted(VNDC_POLICY_ID, VNDC_NAME_HEX, Number(mintAmount))
-  .tokenMinted(VNDC_POLICY_ID, POSITION_TOKEN_HEX, 1)
-  .outputsAt(OWNER_SCRIPT_ADDRESS)
-  .outputsValue(
-    MeshValue.fromAssets([
-      { unit: "lovelace", quantity: collateral.toString() },
-      { unit: POSITION_TOKEN_UNIT, quantity: "1" },
-    ])
+  // 3. DỰNG GIAO DỊCH
+  const txHex = await mintStablecoinTx(
+    txBuilder,
+    wallet,
+    VNDC_POLICY_ID,
+    oracleUtxo,
+    collateral,
+    mintAmount
   );
 
-expect(tester.success(), tester.errors()).toBe(true);
-expect(tester.outputsEvaluating).toHaveLength(1);
+  // 4.1 ĐÁNH GIÁ CẤU TRÚC GIAO DỊCH VỚI TXTESTER
+  const tester = new TxTester(txBuilder.meshTxBuilderBody)
+    .keySigned(OWNER_PKH)
+    .tokenMinted(VNDC_POLICY_ID, VNDC_NAME_HEX, Number(mintAmount))
+    .tokenMinted(VNDC_POLICY_ID, POSITION_TOKEN_HEX, 1)
+    .outputsAt(OWNER_SCRIPT_ADDRESS)
+    .outputsValue(
+      MeshValue.fromAssets([
+        { unit: "lovelace", quantity: collateral.toString() },
+        { unit: POSITION_TOKEN_UNIT, quantity: "1" },
+      ])
+    );
 
-const positionDatums = getOutputInlineDatumsAt(txHex, OWNER_SCRIPT_ADDRESS);
-expect(positionDatums).toEqual([makePositionDatumCbor(OWNER_ADDRESS, mintAmount)]);
+  expect(tester.success(), tester.errors()).toBe(true);
+  expect(tester.outputsEvaluating).toHaveLength(1);
 
-const actions = await evaluator.evaluateTx(txHex);
-console.log(
-  "Script execution costs:",
-  actions.map(({ tag, budget }) => ({ tag, budget }))
-);
-expect(actions).toHaveLength(1);
-expect(actions[0].tag).toBe("MINT");
-for (const action of actions) {
+  const positionDatums = getOutputInlineDatumsAt(txHex, OWNER_SCRIPT_ADDRESS);
+  expect(positionDatums).toEqual([makePositionDatumCbor(OWNER_ADDRESS, mintAmount)]);
+
+  // 4.2 ĐÁNH GIÁ GIAO DỊCH TRÊN MÁY ẢO PLUTUS OFFLINE (SCALUS)
+  const actions = await evaluator.evaluateTx(txHex);
+
+  expect(actions).toHaveLength(1);
+  const action = actions[0];
+  expect(action.tag).toBe("MINT");
+
+  console.log(
+    "Script execution costs:",
+    actions.map(({ tag, budget }) => ({ tag, budget }))
+  );
+
   expect(action.budget.mem).toBeLessThanOrEqual(Number(DEFAULT_PROTOCOL_PARAMETERS.maxTxExMem));
   expect(action.budget.steps).toBeLessThanOrEqual(Number(DEFAULT_PROTOCOL_PARAMETERS.maxTxExSteps));
-}
+});
 ```
+
+
+**`outputsAt`, `outputsEvaluating` & Cơ chế tính toán của `outputsValue`:**
+  - Trong mã nguồn MeshJS, khi khởi tạo `new TxTester(txBody)`, thuộc tính `this.outputsEvaluating` ban đầu là mảng rỗng `[]`.
+  - Khi gọi các hàm lọc output như `outputsAt(address)`, `outputsWith(unit)` hay `allOutputs()`, `TxTester` lọc từ danh sách `this.txBody.outputs` gốc và lưu kết quả vào thuộc tính `this.outputsEvaluating`.
+  - Phương thức `outputsValue(expectedValue)` trong MeshJS **không duyệt trên toàn bộ `this.txBody.outputs`**, mà chỉ cộng dồn tài sản của các output nằm trong `this.outputsEvaluating` (đang chứa toàn bộ output về địa chỉ hợp đồng sau lệnh `outputsAt(OWNER_SCRIPT_ADDRESS)`).
+
+**Kiểm tra số lượng output với `tester.outputsEvaluating`:**
+Lệnh `expect(tester.outputsEvaluating).toHaveLength(1)` khẳng định tại địa chỉ script chỉ nhận về duy nhất 1 output.
 
 > [!IMPORTANT]
 >
-> **`outputsValue` so khớp TỔNG CỘNG DỒN tài sản:** Lệnh này cộng dồn toàn bộ tài sản của tất cả các output trên đối tượng txTester hiện tại (chứ không kiểm tra riêng rẽ từng output). Ví dụ: nếu địa chỉ nhận có 2 UTxO (1 cái 10 ADA, 1 cái 20 ADA), `outputsValue` sẽ tính tổng là `30 ADA`. Do đó, `outputsAt(OWNER_SCRIPT_ADDRESS)` được sử dụng trước đó để tách biệt địa chỉ hợp đồng (`OWNER_SCRIPT_ADDRESS`) khỏi địa chỉ nhận tiền thừa của ví (`OWNER_ADDRESS`) để tiền thừa không bị cộng dồn vào làm sai lệch kết quả.
->
-> **Kiểm tra số lượng output với `tester.outputsEvaluating`:** Thuộc tính `outputsEvaluating` lưu trữ mảng các output sau khi lọc bởi `outputsAt(OWNER_SCRIPT_ADDRESS)`. Lệnh `expect(tester.outputsEvaluating).toHaveLength(1)` khẳng định chắc chắn tại địa chỉ script chỉ tồn tại đúng duy nhất 1 output vị thế.
->
-> **Cú pháp `expect(tester.success(), tester.errors()).toBe(true)`:** Tham số thứ nhất `tester.success()` là giá trị boolean để so khớp với `.toBe(true)`. Tham số thứ hai `tester.errors()` là thông điệp lỗi tùy chỉnh — chỉ được hiển thị khi test bị fail nhằm chỉ rõ chính xác điều kiện nào trong chuỗi kiểm tra chưa được thỏa mãn (thay vì chỉ báo chung chung `expected true, received false`).
->
-> **Kiểm tra Script Execution Costs & Tag On-chain:** Gọi trực tiếp `evaluator.evaluateTx(txHex)` và in ra log `console.log("Script execution costs:", actions)`. Khẳng định đúng hành động on-chain mong đợi (`tag === "MINT"` khi đúc token vị thế/VNDC, hoặc `tag === "SPEND"` khi tiêu thụ UTxO tại script), đồng thời xác nhận ExUnits tiêu thụ thực tế không vượt trần giao thức Cardano (`DEFAULT_PROTOCOL_PARAMETERS.maxTxExMem` và `maxTxExSteps`).
+> **Cơ chế lọc trên `TxTester`:**
+> Mỗi lần gọi một hàm lọc output mới, MeshJS sẽ lọc trên dữ liệu gốc từ `this.txBody.outputs` và **ghi đè kết quả** lên `this.outputsEvaluating`. Nhờ đó, bạn có thể tiếp tục xâu chuỗi để kiểm tra theo các phép lọc khác trên cùng một đối tượng `TxTester` (ví dụ: `.outputsAt(scriptAddr).outputsValue(...).outputsAt(walletAddr).outputsValue(...)`) mà không bị ảnh hưởng bởi lần lọc trước đó.
 
-Bên cạnh case hợp lệ, `OfflineEvaluatorScalus` còn cho phép viết các case vi phạm Smart Contract **Negative On-chain** (dựng giao dịch vi phạm rồi khẳng định validator Plutus V3 từ chối khi chạy `evaluator.evaluateTx(txHex)`):
+**Cú pháp `expect(tester.success(), tester.errors()).toBe(true)`:** Tham số thứ nhất `tester.success()` là giá trị boolean để so khớp với `.toBe(true)`. Tham số thứ hai `tester.errors()` là thông điệp lỗi tùy chỉnh — chỉ được hiển thị khi test bị fail nhằm chỉ rõ chính xác điều kiện nào trong chuỗi kiểm tra chưa được thỏa mãn (thay vì chỉ báo chung chung `expected true, received false`).
+
+**Kiểm tra Script Execution Costs & Tag On-chain:** Gọi trực tiếp `evaluator.evaluateTx(txHex)` và in ra log `console.log("Script execution costs:", actions)`. Khẳng định đúng hành động on-chain mong đợi (`tag === "MINT"` khi đúc token vị thế/VNDC, hoặc `tag === "SPEND"` khi tiêu thụ UTxO tại script), đồng thời xác nhận ExUnits tiêu thụ thực tế không vượt trần giao thức Cardano (`DEFAULT_PROTOCOL_PARAMETERS.maxTxExMem` và `maxTxExSteps`).
+
+---
+
+##### Ví dụ 2: Negative Off-chain — Chốt chặn phòng vệ sớm tại off-chain
+
+Kiểm tra chốt chặn phòng vệ sớm ngay tại hàm `mintStablecoinTx` khi người dùng nhập tài sản thế chấp dưới mức sàn 10 ADA (`9_000_000n` lovelace):
+- Ở loại test này, **quy trình dừng lại ngay tại Bước 3**!
+- Khi truyền tham số thế chấp không hợp lệ, hàm `mintStablecoinTx` chủ động kiểm tra điều kiện bảo vệ và ném lỗi ngoại lệ trước khi kịp xây dựng giao dịch thô.
+- Bài test kiểm chứng hành vi này bằng cú pháp `await expect(...).rejects.toThrow(...)` với thông báo lỗi được khớp chính xác:
 
 ```typescript
 // Trích từ offchain/tests/transactions-user.test.ts:
-const overMintAmount = calcMaxMintable(collateral, ORACLE_RATE) + 1n;
-const txHex = await mintStablecoinTx(
-  createTxBuilder(),
-  wallet,
-  VNDC_POLICY_ID,
-  oracleUtxo,
-  collateral,
-  overMintAmount
-);
+it("[Negative Off-chain] từ chối khi tài sản thế chấp < 10 ADA", async () => {
+  // 1. CHUẨN BỊ MOCK UTXOS
+  const oracleUtxo = makeOracleUtxo(ORACLE_RATE, "1");
+  const walletUtxo = makeWalletUtxo(OWNER_ADDRESS, 20_000_000n, [], "c", 0);
+  const collateralUtxo = makeCollateralUtxo(OWNER_ADDRESS, "d");
 
-await expect(evaluator.evaluateTx(txHex)).rejects.toThrow();
+  // 2. KHỞI TẠO MÔI TRƯỜNG OFFLINE
+  const { createTxBuilder } = createOfflineEnv([
+    oracleUtxo,
+    walletUtxo,
+    collateralUtxo,
+  ]);
+  const wallet = createMockWallet([walletUtxo], [collateralUtxo], OWNER_ADDRESS);
+
+  // 3. DỰNG GIAO DỊCH & KHẲNG ĐỊNH NÉM NGOẠI LỆ SỚM (DỪNG TẠI BƯỚC 3)
+  await expect(
+    mintStablecoinTx(
+      createTxBuilder(),
+      wallet,
+      VNDC_POLICY_ID,
+      oracleUtxo,
+      9_000_000n, // Cố tình truyền 9 ADA (< 10 ADA sàn)
+      100_000n
+    )
+  ).rejects.toThrow("Tài sản thế chấp tối thiểu phải từ 10 ADA");
+});
 ```
 
-#### d. Danh mục 20 Test Cases Giao dịch Off-chain (Admin & User)
+---
+
+##### Ví dụ 3: Negative On-chain — Khả năng bảo vệ của smart contract on-chain
+
+Kiểm tra khả năng bảo vệ của Smart Contract khi người dùng cố tình vượt rào off-chain để đúc lượng VNDC vượt quá tỷ lệ thế chấp tối thiểu 150% (over-minting):
+- Khác với case ngoài chuỗi, ở Bước 3 hàm `mintStablecoinTx` vẫn hoàn tất việc lắp ráp và xuất ra chuỗi `txHex` vi phạm.
+- Ở Bước 4, chúng ta bỏ qua `TxTester` (bởi giao dịch cố ý mang số liệu sai phạm) và đưa thẳng chuỗi `txHex` vào `evaluator.evaluateTx(txHex)` bên trong assertion `expect(...).rejects.toThrow()`.
+- Máy ảo Scalus VM thực thi validator Plutus V3 của `stablecoin.ak`. Khi phát hiện tỷ lệ thế chấp thực tế thấp hơn ngưỡng quy định, validator lập tức ném ngoại lệ từ chối giao dịch:
+
+```typescript
+// Trích từ offchain/tests/transactions-user.test.ts:
+it("[Negative On-chain] validator từ chối khi over-mint vượt MCR 150%", async () => {
+  // 1. CHUẨN BỊ MOCK UTXOS
+  const collateral = 30_000_000n; // 30 ADA
+  // Cố tình đúc vượt trần cho phép 1 đơn vị nợ
+  const overMintAmount = calcMaxMintable(collateral, ORACLE_RATE) + 1n;
+
+  const oracleUtxo = makeOracleUtxo(ORACLE_RATE, "1");
+  const walletUtxo = makeWalletUtxo(OWNER_ADDRESS, 50_000_000n, [], "c", 0);
+  const collateralUtxo = makeCollateralUtxo(OWNER_ADDRESS, "d");
+
+  // 2. KHỞI TẠO MÔI TRƯỜNG OFFLINE
+  const { evaluator, createTxBuilder } = createOfflineEnv([
+    oracleUtxo,
+    walletUtxo,
+    collateralUtxo,
+  ]);
+  const wallet = createMockWallet([walletUtxo], [collateralUtxo], OWNER_ADDRESS);
+
+  // 3. DỰNG GIAO DỊCH (VẪN XUẤT RA TXHEX DÙ SAI LOGIC TÀI CHÍNH)
+  const txHex = await mintStablecoinTx(
+    createTxBuilder(),
+    wallet,
+    VNDC_POLICY_ID,
+    oracleUtxo,
+    collateral,
+    overMintAmount
+  );
+
+  // 4.2 THẨM ĐỊNH TRÊN MÁY ẢO PLUTUS: VALIDATOR ON-CHAIN TỪ CHỐI GIAO DỊCH
+  await expect(evaluator.evaluateTx(txHex)).rejects.toThrow();
+});
+```
+
+---
+
+#### e. Danh mục 20 test cases giao dịch off-chain (Admin & User)
 
 Toàn bộ 20 kịch bản kiểm thử giao dịch ngoài chuỗi được chia thành hai file riêng biệt, sử dụng phối hợp `OfflineFetcher` (giả lập sổ cái eUTxO), `TxTester` (kiểm chứng cấu trúc TX) và `OfflineEvaluatorScalus` (thực thi validator Plutus V3 offline):
 
-##### Giao dịch Quản trị (`offchain/tests/transactions-admin.test.ts` — 10 tests)
+##### Giao dịch quản trị (`offchain/tests/transactions-admin.test.ts` — 10 tests)
 Thực thi bytecode Plutus V3 của validator `oracle.ak`:
 
 | STT | Hàm TX | Phân loại | Kịch bản kiểm thử (`it`) | Mục tiêu & Quy tắc kiểm chứng |
@@ -2281,7 +2297,7 @@ Thực thi bytecode Plutus V3 của validator `oracle.ak`:
 | 9 | `deleteOracleTx` | Positive | `[Positive] giải phóng Oracle UTxO và burn vĩnh viễn Oracle NFT thành công` | Xóa Oracle UTxO và đốt vĩnh viễn Oracle NFT cho kịch bản đóng hệ thống. |
 | 10 | `deleteOracleTx` | Negative On-chain | `[Negative On-chain] validator từ chối khi người không phải Operator xóa Oracle` | Validator từ chối khi kẻ mạo danh cố tình xóa Oracle UTxO. |
 
-##### Giao dịch Người dùng (`offchain/tests/transactions-user.test.ts` — 10 tests)
+##### Giao dịch người dùng (`offchain/tests/transactions-user.test.ts` — 10 tests)
 Thực thi bytecode Plutus V3 của validator `stablecoin.ak`:
 
 | STT | Hàm TX | Phân loại | Kịch bản kiểm thử (`it`) | Mục tiêu & Quy tắc kiểm chứng |
@@ -2308,16 +2324,16 @@ Thực thi bytecode Plutus V3 của validator `stablecoin.ak`:
 
 ---
 
-### 2.2. Kiến trúc & Cú pháp Cốt lõi của `fast-check`
+### 2.2. Kiến trúc & cú pháp cốt lõi của `fast-check`
 
 `fast-check` là framework Property-Based Testing hàng đầu cho TypeScript/JavaScript. Mọi bài PBT với fast-check đều xoay quanh một vòng lặp: **Sinh ngẫu nhiên → Kiểm tra bất biến → Phát hiện lỗi thì Thu gọn**. Các thành phần dưới đây tương ứng với các khâu của vòng lặp đó:
 
 | # | Thành phần | Vai trò | Cú pháp |
 | :-: | :--- | :--- | :--- |
-| **1** | `fc.assert` | Vòng lặp điều phối: chạy N lần, throw exception khi fail, tự động kích hoạt shrinking | `fc.assert(property, { numRuns: 200 })` |
-| **2** | `fc.property` | Kết nối arbitraries với predicate | `fc.property(arb1, arb2, (x, y) => ...)` |
+| **1** | `fc.assert` | Vòng lặp điều phối: chạy N lần, throw exception khi fail, tự động kích hoạt shrinking | `fc.assert(property, { numRuns: 200 })`<br/>*(Async: `await fc.assert(...)`)* |
+| **2** | `fc.property` | Kết nối arbitraries với predicate | `fc.property(arb1, arb2, (x, y) => ...)`<br/>*(Async: `fc.asyncProperty(arb1, async (x) => ...)`)* |
 | **3** | `Arbitraries` | Sinh dữ liệu ngẫu nhiên có định hướng về edge cases | `fc.bigInt({ min, max })`<br/> `fc.integer({ min, max })` |
-| **4** | `Predicate` | Hàm kiểm tra invariant, trả về boolean | `(x, y) => invariant(x, y)` |
+| **4** | `Predicate` | Hàm kiểm tra invariant, trả về boolean (hoặc throw exception) | `(x, y) => invariant(x, y)` |
 | **5** | `numRuns` | Số bộ dữ liệu được sinh (mặc định 100) | `{ numRuns: 200 }` |
 
 Chi tiết chức năng của từng thành phần:
@@ -2325,13 +2341,13 @@ Chi tiết chức năng của từng thành phần:
 1. **Bộ điều phối thực thi (`fc.assert`)**: Vòng lặp điều khiển tiến trình kiểm thử. `fc.assert` chạy bài test lặp đi lặp lại nhiều lần với các tập dữ liệu ngẫu nhiên độc lập. Đặc biệt, khi phát hiện một trường hợp gây lỗi (counter-example), `fc.assert` sẽ tự động kích hoạt cơ chế **Shrinking (Thu gọn lỗi)**.
 2. **Khai báo Đặc tính Bất biến (`fc.property`)**: Kết nối các bộ sinh dữ liệu ngẫu nhiên với hàm kiểm tra logic (predicate).
 3. **Bộ sinh Dữ liệu Ngẫu nhiên có Định hướng (Arbitraries - `fc.bigInt`, `fc.integer`,...)**: Sinh dữ liệu đầu vào ngẫu nhiên trong một miền giá trị cho trước (`{ min, max }`). Khác với hàm ngẫu nhiên thông thường (`Math.random`), Arbitrary của `fast-check` luôn chủ động ưu tiên kiểm tra các **giá trị biên cực đoan (Edge Cases)** - như cận dưới `min`, cận trên `max`, `0`, `1`, `-1`, các giá trị gần biên — xen kẽ với random values trong suốt quá trình sinh. Nhờ đó, edge cases được kiểm tra sớm và thường xuyên.
-4. **Hàm Kiểm tra - Predicate Function**: Nhận các giá trị do Arbitrary sinh ra, gọi hàm nghiệp vụ cần kiểm thử và trả về giá trị kiểu `boolean` (hoặc dùng `expect()` để ném exception). Nếu trả về `true`, ca kiểm thử vượt qua; nếu trả về `false` hoặc ném ra exception, `fast-check` xác định bất biến đã bị phá vỡ và bắt đầu thu gọn lỗi.
+4. **Hàm Kiểm tra - Predicate Function**: Nhận các giá trị do Arbitrary sinh ra, gọi hàm nghiệp vụ cần kiểm thử và trả về giá trị kiểu `boolean` (hoặc dùng `expect()` để ném exception). Nếu trả về `true`, test case vượt qua; nếu trả về `false` hoặc ném ra exception, `fast-check` xác định bất biến đã bị phá vỡ và bắt đầu thu gọn lỗi.
 5. **Cấu hình Số lần Thực thi (`{ numRuns: 200 }`)**: Số bộ dữ liệu ngẫu nhiên được sinh và kiểm chứng. Trong bài này, đối với các hàm toán học thuần túy chạy rất nhanh, chúng ta cấu hình `numRuns: 200`, đối với các hàm tạo giao dịch phải chạy máy ảo Scalus, chúng ta cấu hình `numRuns: 50` để cân bằng giữa độ bao phủ (coverage) và thời gian thực thi.
 
 > [!WARNING]
 > Nếu kiểm thử các hàm `async`, phải dùng `fc.asyncProperty` và bắt buộc có `await fc.assert(...)` — nếu quên `await`, test runner sẽ báo pass giả mà không thực sự chờ các assertions hoàn tất. Đây là lỗi phổ biến nhất khi mới làm quen với `fast-check`.
 
-**Cơ chế Thu gọn (Shrinking)**: Khi phát hiện lỗi, `fast-check` không dừng lại và báo lỗi ngay. Thay vào đó, nó tự động thu gọn counter-example (trường hợp lỗi) về dạng đơn giản nhất có thể mà vẫn fail — gọi là minimal reproducible case, giúp lập trình viên định vị nguyên nhân mà không phải mò qua hàng trăm case. Ví dụ:
+**Cơ chế Thu gọn (Shrinking)**: Khi phát hiện lỗi, `fast-check` không dừng lại và báo lỗi ngay. Thay vào đó, nó tự động thu gọn counter-example (trường hợp lỗi) về dạng đơn giản nhất có thể mà vẫn fail — gọi là ***minimal reproducible case***, giúp lập trình viên dễ dàng xác định nguyên nhân lỗi mà không phải mò qua hàng trăm case. Ví dụ:
 
 Giả sử test case [P3] bị fail. Không có shrinking, bạn sẽ thấy:
 ```text
@@ -2346,8 +2362,8 @@ Counter-example: collateral=10_000_001n, debt=10_000_000_000n, rate=1n
 ```
 
 **Đọc output shrinking thế nào?**
-- **`Shrunk 47 time(s)`**: `fast-check` đã thử thu gọn 47 lần để tìm ra ca lỗi tối giản nhất.
-- **`Counter-example` cuối cùng**: Là minimal reproducible case — ca nhỏ nhất vẫn vi phạm bất biến.
+- **`Shrunk 47 time(s)`**: `fast-check` đã thử thu gọn 47 lần để tìm ra test case lỗi tối giản nhất.
+- **`Counter-example` cuối cùng**: Là ***minimal reproducible case*** — test case nhỏ nhất vẫn vi phạm bất biến.
 
 **Khi nào nên dùng Property-Based Testing?**
 - Bất biến nghiệp vụ phải đúng trên toàn miền dữ liệu (ví dụ: MCR, bảo toàn tài sản khi thanh lý);
@@ -2372,7 +2388,7 @@ Dưới đây là phân tích chi tiết **2 test case tiêu biểu** đại di�
 
 ---
 
-#### Test Case `[P2]`: Kiểm chứng `calcLiquidationDistribution` với `fast-check`
+#### Test case `[P2]`: Kiểm chứng `calcLiquidationDistribution` với `fast-check`
 
 Hàm `calcLiquidationDistribution` là xương sống của cơ chế thanh lý nợ. Bất kể giá ADA biến động bao nhiêu, lượng nợ hay tỷ giá ngẫu nhiên đến đâu, thuật toán chia tài sản buộc phải thỏa mãn 3 bất biến cốt lõi:
 1. **Không có khoản chi âm**: Các phần giá trị nợ thu hồi (`debtLovelace`), tiền thưởng thanh lý (`reward`), tiền hoàn trả chủ vị thế (`ownerRefund`) và phí nhà phát triển (`devFee`) phải luôn $\ge 0$.
@@ -2412,7 +2428,7 @@ it("[P2] calcLiquidationDistribution: các khoản chi không âm, tuân thủ s
 
 ---
 
-#### Test Case [P5]: `mintStablecoinTx` hợp lệ trên máy ảo Scalus
+#### Test case `[P5]`: `mintStablecoinTx` hợp lệ trên máy ảo Scalus
 
 Framework sẽ sinh ngẫu nhiên số lượng Lovelace thế chấp ($10 \rightarrow 100,000$ ADA) và tỷ lệ mint `mintPercent` (1% đến 100% hạn mức `maxMintable`). Tính `mintAmount` theo tỷ lệ này giúp lượng mint vẫn ngẫu nhiên nhưng không bao giờ vượt hạn mức an toàn. Sau đó dựng giao dịch và đưa vào `evaluateTx` — chính là flow Positive Test ở phần Unit Test, nhưng với hàng chục bộ tham số ngẫu nhiên khác nhau:
 
@@ -2482,7 +2498,40 @@ cd offchain && npm test
 
 ---
 
-## 3. Tài liệu Tham khảo
+## 3. Bài tập thực hành
+
+Hãy nghĩ thêm các test case mới để thực hiện. Dưới đây là 1 số gợi ý:
+
+#### Bài 1:
+Viết unit test kiểm tra cơ chế **tự động thử lại (Retry) của hàm `getAllPositions` khi Blockfrost trả về lỗi giới hạn truy vấn (HTTP 429 Rate Limit)**: Sử dụng `vi.stubGlobal("fetch", ...)` giả lập lần gọi đầu tiên trả về mã lỗi `429 Too Many Requests` và lần thử lại tiếp theo trả về `200 OK` kèm dữ liệu mẫu. Khẳng định hàm tự động thử lại thành công (`expect(fetchMock).toHaveBeenCalledTimes(2)`) và trả về đúng danh sách vị thế.
+
+#### Bài 2: 
+Viết unit test kiểm tra trường hợp **giả mạo Stake Credential của địa chỉ lai của hợp đồng**: Khi thực hiện hành động `MINT`, Position UTxO được gửi vào địa chỉ Enterprise của script hoặc địa chỉ có `address.stake_credential != owner_stake_credential`.
+
+#### Bài 3:
+Viết property-based test kiểm chứng **Tính độc lập của hành động Burn trước biến động thị trường**: Khi người dùng đã đúc một lượng VNDC hợp lệ, dù thị trường sụt giá ngẫu nhiên bao nhiêu từ $1\% \rightarrow 99\%$, hành động tất toán nợ (`burnStablecoinTx`) vẫn luôn luôn thực thi thành công miễn là người dùng trả đủ số nợ và phí dev.
+
+Arbitrary mẫu gợi ý:
+```typescript
+fc.asyncProperty(
+  // Sinh lượng thế chấp từ 10 ADA đến 50,000 ADA
+  fc.bigInt({ min: 10_000_000n, max: 50_000_000_000n }),
+  // Sinh tỷ lệ đúc nợ từ 1% đến 100% hạn mức maxMintable
+  fc.integer({ min: 1, max: 100 }),
+  // Sinh tỷ lệ sụt giá thị trường ngẫu nhiên từ 1% đến 99%
+  fc.integer({ min: 1, max: 99 }),
+  async (collateral, mintPercent, priceDropPercent) => {
+    // 1. Tính toán nợ gốc và tỷ giá sau khi sụt giảm
+    // 2. Tạo mock Position UTxO với nợ ban đầu
+    // 3. Khởi tạo môi trường offline và ví chứa đủ VNDC để tất toán
+    // 4. Dựng burnStablecoinTx và expect evaluator.evaluateTx(txHex) luôn thành công
+  }
+)
+```
+
+---
+
+## 4. Tài liệu tham khảo
 
 - **[Vitest — Next Generation Testing Framework](https://vitest.dev/)**
 - **[MeshJS — OfflineFetcher](https://meshjs.dev/providers/offline-fetcher)**
@@ -2493,23 +2542,25 @@ cd offchain && npm test
 
 ---
 
-## 4. Tổng kết Module 09
+## 5. Tổng kết Module 09
 
 Qua Module 09, chúng ta đã chinh phục hoàn toàn bài toán xây dựng một hệ thống Stablecoin thế chấp vượt mức (CDP) chuẩn công nghiệp trên blockchain Cardano:
 
 1. **Về Tư duy Kiến trúc (Bài 1):**
    - Thấu hiểu bản chất của mô hình CDP, cơ chế thanh lý bảo vệ người vay và phân phối tài sản công bằng.
-   - Nắm vững kiến trúc Oracle chống giả mạo thông qua State Thread Token (One-Shot NFT).
-   - Làm chủ kỹ thuật đọc dữ liệu không tiêu thụ UTxO với **CIP-31 Reference Inputs**, giải quyết triệt để vấn đề nghẽn mạng (State Contention).
+   - Nắm vững kiến trúc Oracle, chống giả mạo thông qua State Thread Token (One-Shot NFT).
+   - Làm chủ kỹ thuật đọc dữ liệu không tiêu thụ UTxO với **CIP-31 Reference Inputs**, giải quyết vấn đề tranh chấp UTxO.
    - Thiết kế mô hình **State Thread Token (`PositionToken`)** định danh vị thế và tận dụng **Franken Address (CIP-19)** để bảo toàn quyền Staking cho người dùng.
 2. **Về Kỹ năng Smart Contract Aiken (Bài 2):**
-   - Thiết kế Multi-Purpose Validator phối hợp nhịp nhàng giữa `mint` và `spend` handler.
-   - Làm chủ nghệ thuật toán học số nguyên trong DeFi: quy tắc nhân trước chia sau và kỹ thuật phòng chống tấn công làm tròn số.
+   - Thiết kế các Multi-Purpose Validator phối hợp nhịp nhàng giữa `mint` và `spend` handler.
+   - Lưu ý khi tính toán số nguyên trong DeFi.
+   - Logic kiểm tra địa chỉ hợp đồng để hỗ trợ bảo toàn quyền stake trên tài sản thế chấp cho user.
 3. **Về Kỹ năng Off-chain & Frontend MeshJS / Next.js (Bài 3):**
    - Xây dựng quy trình quản lý giao dịch 4 bước an toàn với cơ chế khóa toàn cục chống double-click.
-   - Tối ưu hóa truy vấn siêu tốc (< 100ms) bằng cách lọc trực tiếp qua `PositionToken`, loại bỏ sự phụ thuộc vào API lịch sử và giải phóng bộ nhớ đệm phức tạp.
-4. **Về Kiểm thử Off-chain & Bảo chứng Chất lượng (Bài 4):**
-   - Nâng tầm kiểm thử phần mềm với **Vitest**, **MeshJS Offline Testing** (`OfflineFetcher`, `TxTester`, `OfflineEvaluatorScalus`) và **Property-Based Testing** (`fast-check`), kiểm chứng từ cấu trúc giao dịch đến chi phí thực thi Plutus V3 hoàn toàn cục bộ mà không cần mạng Internet.
+   - Tối ưu hóa truy vấn bằng cách lọc trực tiếp qua `PositionToken`, loại bỏ sự phụ thuộc vào API lịch sử và giải phóng bộ nhớ đệm phức tạp.
+   - Xây dựng các giao dịch dành cho Admin và User
+4. **Về Kiểm thử Off-chain (Bài 4):**
+   - Nâng tầm kiểm thử phần mềm Web3 với **Vitest**, **MeshJS Offline Testing** (`OfflineFetcher`, `TxTester`, `OfflineEvaluatorScalus`) và **Property-Based Testing** (`fast-check`), kiểm chứng từ cấu trúc giao dịch đến chi phí thực thi Plutus V3 hoàn toàn cục bộ mà không cần mạng Internet.
 
 Chúc mừng các bạn đã hoàn thành xuất sắc Module 09! Hãy tiếp tục vận dụng những kiến thức này vào các dự án DeFi thực chiến tiếp theo trên Cardano.
 

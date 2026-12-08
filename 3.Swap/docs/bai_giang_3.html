@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="vi">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -93,7 +94,8 @@
       margin: 2rem 0;
     }
 
-    ul, ol {
+    ul,
+    ol {
       margin-left: 1.8rem;
       margin-bottom: 1.5rem;
       color: #e2e8f0;
@@ -144,7 +146,8 @@
       border: 1px solid var(--border-color);
     }
 
-    th, td {
+    th,
+    td {
       padding: 0.8rem 1rem;
       text-align: left;
       border-bottom: 1px solid var(--border-color);
@@ -170,6 +173,7 @@
     }
   </style>
 </head>
+
 <body>
   <div class="container">
     <h1>Bài giảng 3: Phân Tích Mã Nguồn Off-Chain (MeshJS) &amp; Xây Dựng Giao Diện dApp (Next.js)</h1>
@@ -202,15 +206,19 @@
           <li><a href="#sec4-3">4.3. Quản lý Marketplace &amp; Phân Quyền Nút Cancel theo Ví</a></li>
         </ul>
       </li>
-      <li><a href="#sec5">Checklist Triển khai Production &amp; Tổng kết Module 3</a></li>
+      <li><a href="#sec5">Bài Tập Thực Hành Off-Chain &amp; Frontend</a></li>
+      <li><a href="#sec6">Tổng kết Module 3</a></li>
     </ol>
     <hr>
 
     <h2 id="sec1">1. Tổng quan Kiến trúc Off-chain trong dApp Cardano</h2>
     <p>Mô hình EUTxO của Cardano đòi hỏi sự phối hợp chặt chẽ giữa hai thành phần:</p>
     <ul>
-      <li><strong>On-chain (Aiken Smart Contract):</strong> Đóng vai trò là "người gác cổng" (Validator) thẩm định xem giao dịch có hợp lệ hay không dựa trên các quy tắc bảo mật.</li>
-      <li><strong>Off-chain (TypeScript / MeshJS SDK):</strong> Đóng vai trò là "người xây dựng" (Transaction Builder) thu thập UTxO từ ví người dùng, cấu trúc Datum/Redeemer, tạo các Transaction Output và yêu cầu ví người dùng ký tên gửi lên mạng lưới.</li>
+      <li><strong>On-chain (Aiken Smart Contract):</strong> Đóng vai trò là "người gác cổng" (Validator) thẩm định xem
+        giao dịch có hợp lệ hay không dựa trên các quy tắc bảo mật.</li>
+      <li><strong>Off-chain (TypeScript / MeshJS SDK):</strong> Đóng vai trò là "người xây dựng" (Transaction Builder)
+        thu thập UTxO từ ví người dùng, cấu trúc Datum/Redeemer, tạo các Transaction Output và yêu cầu ví người dùng ký
+        tên gửi lên mạng lưới.</li>
     </ul>
     <pre><code>+-----------------------------------------------------------------------------------------------+
 |                                    GIAO DIỆN NGƯỜI DÙNG (NEXT.JS)                             |
@@ -233,8 +241,11 @@
 +-----------------------------------------------------------------------------------------------+</code></pre>
     <p>Mã nguồn Off-chain của dApp Swap nằm trong thư mục <code>frontend_app/lib/</code> được chia làm 2 lớp:</p>
     <ul>
-      <li><code>lib/common.ts</code>: Lớp cơ sở <code>MeshTxInitiator</code> xử lý hạ tầng (Kết nối ví CIP-30, cấu hình mạng Preprod/Mainnet, tìm UTxO Collateral, truy vấn UTxOs ví).</li>
-      <li><code>lib/offchain.ts</code>: Class <code>MeshSwapContract</code> kế thừa từ <code>MeshTxInitiator</code>, trực tiếp xây dựng 3 giao dịch chính: <code>initiateSwap</code> (tạo lệnh), <code>acceptSwap</code> (khớp lệnh) và <code>cancelSwap</code> (hủy lệnh).</li>
+      <li><code>lib/common.ts</code>: Lớp cơ sở <code>MeshTxInitiator</code> xử lý hạ tầng (Kết nối ví CIP-30, cấu hình
+        mạng Preprod/Mainnet, tìm UTxO Collateral, truy vấn UTxOs ví).</li>
+      <li><code>lib/offchain.ts</code>: Class <code>MeshSwapContract</code> kế thừa từ <code>MeshTxInitiator</code>,
+        trực tiếp xây dựng 3 giao dịch chính: <code>initiateSwap</code> (tạo lệnh), <code>acceptSwap</code> (khớp lệnh)
+        và <code>cancelSwap</code> (hủy lệnh).</li>
     </ul>
     <hr>
 
@@ -304,25 +315,29 @@
             <td><strong><code>constructor</code></strong></td>
             <td><code>{ mesh, fetcher, wallet, networkId, version }</code></td>
             <td><code>void</code></td>
-            <td>Khởi tạo cấu hình môi trường giao dịch. Gọi <code>setNetwork</code> (Preprod/Mainnet) và xác định phiên bản Plutus (<code>V2</code>/<code>V3</code>) cho bộ dựng <code>MeshTxBuilder</code>.</td>
+            <td>Khởi tạo cấu hình môi trường giao dịch. Gọi <code>setNetwork</code> (Preprod/Mainnet) và xác định phiên
+              bản Plutus (<code>V2</code>/<code>V3</code>) cho bộ dựng <code>MeshTxBuilder</code>.</td>
           </tr>
           <tr>
             <td><strong><code>getWalletCollateral</code></strong></td>
             <td>Không (<code>void</code>)</td>
             <td><code>Promise&lt;UTxO \| undefined&gt;</code></td>
-            <td>Truy vấn ví qua chuẩn CIP-30 <code>wallet.getCollateral()</code> để tìm UTxO thế chấp (ADA thuần, &ge; 5 ADA). Bắt buộc cho mọi giao dịch gọi Smart Contract.</td>
+            <td>Truy vấn ví qua chuẩn CIP-30 <code>wallet.getCollateral()</code> để tìm UTxO thế chấp (ADA thuần, &ge; 5
+              ADA). Bắt buộc cho mọi giao dịch gọi Smart Contract.</td>
           </tr>
           <tr>
             <td><strong><code>getWalletDappAddress</code></strong></td>
             <td>Không (<code>void</code>)</td>
             <td><code>Promise&lt;string&gt;</code></td>
-            <td>Lấy địa chỉ ví dApp hiện tại của người dùng kết nối (lấy địa chỉ đã dùng hoặc địa chỉ chưa dùng). Dùng làm địa chỉ <code>changeAddress</code> và làm thông tin ví Creator.</td>
+            <td>Lấy địa chỉ ví dApp hiện tại của người dùng kết nối (lấy địa chỉ đã dùng hoặc địa chỉ chưa dùng). Dùng
+              làm địa chỉ <code>changeAddress</code> và làm thông tin ví Creator.</td>
           </tr>
           <tr>
             <td><strong><code>getWalletInfoForTx</code></strong></td>
             <td>Không (<code>void</code>)</td>
             <td><code>Promise&lt;{ utxos, collateral, walletAddress }&gt;</code></td>
-            <td>Gom 3 thông số mấu chốt của ví. Chủ động kiểm tra lỗi và bắn ngoại lệ (<code>throw Error</code>) nếu ví thiếu UTxO, chưa có Collateral hoặc chưa kết nối.</td>
+            <td>Gom 3 thông số mấu chốt của ví. Chủ động kiểm tra lỗi và bắn ngoại lệ (<code>throw Error</code>) nếu ví
+              thiếu UTxO, chưa có Collateral hoặc chưa kết nối.</td>
           </tr>
         </tbody>
       </table>
@@ -330,13 +345,20 @@
 
     <h3 id="sec2-2">2.2. Vai trò Hạ tầng &amp; Quản lý Collateral</h3>
     <ol>
-      <li><strong>Thiết lập Mạng &amp; Plutus Version:</strong> Đảm bảo <code>MeshTxBuilder</code> biết đang làm việc trên testnet (<code>preprod</code>) hay <code>mainnet</code>, tương thích với mã CBOR Plutus V2 hay V3 biên dịch từ Aiken.</li>
-      <li><strong>Quản lý Collateral (Thế chấp):</strong> Trên Cardano, nếu một giao dịch Plutus bị Phase 2 Validation thất bại tại node, tài sản trong UTxO Collateral sẽ bị trích thu phí chạy node. Do đó, hàm <code>getWalletCollateral</code> đảm bảo luôn tìm thấy 1 UTxO thế chấp hợp lệ để đính kèm vào phương thức <code>.txInCollateral(...)</code>.</li>
+      <li><strong>Thiết lập Mạng &amp; Plutus Version:</strong> Đảm bảo <code>MeshTxBuilder</code> biết đang làm việc
+        trên testnet (<code>preprod</code>) hay <code>mainnet</code>, tương thích với mã CBOR Plutus V2 hay V3 biên dịch
+        từ Aiken.</li>
+      <li><strong>Quản lý Collateral (Thế chấp):</strong> Trên Cardano, nếu một giao dịch Plutus bị Phase 2 Validation
+        thất bại tại node, tài sản trong UTxO Collateral sẽ bị trích thu phí chạy node. Do đó, hàm
+        <code>getWalletCollateral</code> đảm bảo luôn tìm thấy 1 UTxO thế chấp hợp lệ để đính kèm vào phương thức
+        <code>.txInCollateral(...)</code>.
+      </li>
     </ol>
     <hr>
 
     <h2 id="sec3">3. Phân tích Chi tiết Class <code>MeshSwapContract</code> (<code>lib/offchain.ts</code>)</h2>
-    <p>Class <code>MeshSwapContract</code> kế thừa từ <code>MeshTxInitiator</code> và cài đặt 3 hàm giao dịch kinh doanh chính của dApp Swap.</p>
+    <p>Class <code>MeshSwapContract</code> kế thừa từ <code>MeshTxInitiator</code> và cài đặt 3 hàm giao dịch kinh doanh
+      chính của dApp Swap.</p>
 
     <h3 id="sec3-1">3.1. Bảng Tổng quan Chức năng Các Hàm trong <code>MeshSwapContract</code></h3>
     <div class="table-container">
@@ -354,19 +376,26 @@
             <td><strong><code>initiateSwap</code></strong></td>
             <td><code>toProvide: Asset[]</code>, <code>toReceive: Asset[]</code></td>
             <td><code>Promise&lt;string&gt;</code> (<code>txHex</code>)</td>
-            <td><strong>Tạo Lệnh Swap:</strong> Khóa tài sản bán vào địa chỉ Script, giải mã địa chỉ ví Creator thành <code>pubKeyHash</code>, đóng gói <code>SwapDatum</code> (<code>conStr0</code>) đính kèm Inline Datum (CIP-31).</td>
+            <td><strong>Tạo Lệnh Swap:</strong> Khóa tài sản bán vào địa chỉ Script, giải mã địa chỉ ví Creator thành
+              <code>pubKeyHash</code>, đóng gói <code>SwapDatum</code> (<code>conStr0</code>) đính kèm Inline Datum
+              (CIP-31).
+            </td>
           </tr>
           <tr>
             <td><strong><code>acceptSwap</code></strong></td>
             <td><code>swapUtxo: UTxO</code></td>
             <td><code>Promise&lt;string&gt;</code> (<code>txHex</code>)</td>
-            <td><strong>Khớp Lệnh BUY:</strong> Giải mã Inline Datum từ <code>swapUtxo</code>, xác định ví Creator &amp; số tiền yêu cầu. Tạo Output gửi tiền cho Creator, dùng Redeemer <code>mConStr1</code> (<code>Swap</code>), rút token về ví Buyer.</td>
+            <td><strong>Khớp Lệnh BUY:</strong> Giải mã Inline Datum từ <code>swapUtxo</code>, xác định ví Creator &amp;
+              số tiền yêu cầu. Tạo Output gửi tiền cho Creator, dùng Redeemer <code>mConStr1</code> (<code>Swap</code>),
+              rút token về ví Buyer.</td>
           </tr>
           <tr>
             <td><strong><code>cancelSwap</code></strong></td>
             <td><code>swapUtxo: UTxO</code></td>
             <td><code>Promise&lt;string&gt;</code> (<code>txHex</code>)</td>
-            <td><strong>Hủy Lệnh CANCEL:</strong> Đọc Datum lấy địa chỉ Creator, nạp Redeemer <code>mConStr0</code> (<code>Cancel</code>), bổ sung chữ ký Creator qua <code>.requiredSignerHash(...)</code>, rút tài sản khóa về ví Creator.</td>
+            <td><strong>Hủy Lệnh CANCEL:</strong> Đọc Datum lấy địa chỉ Creator, nạp Redeemer <code>mConStr0</code>
+              (<code>Cancel</code>), bổ sung chữ ký Creator qua <code>.requiredSignerHash(...)</code>, rút tài sản khóa
+              về ví Creator.</td>
           </tr>
         </tbody>
       </table>
@@ -407,17 +436,27 @@ initiateSwap = async (
 };</code></pre>
     <h4>Phân tích Chi tiết Luồng Thực Thi &amp; Các Hàm Liên Quan:</h4>
     <ol>
-      <li><strong><code>getWalletInfoForTx()</code>:</strong> Lấy toàn bộ danh sách UTxO khả dụng, UTxO thế chấp <code>collateral</code>, và <code>walletAddress</code> của người tạo lệnh (Creator).</li>
-      <li><strong><code>deserializeAddress(walletAddress)</code>:</strong> Hàm giải mã địa chỉ ví dạng chuỗi (Bech32) thành đối tượng chứa 2 khóa băm: <code>pubKeyHash</code> (Public Key Hash) và <code>stakeCredentialHash</code> (Stake Key Hash).</li>
-      <li><strong><code>conStr0([...])</code>:</strong> Hàm tạo Plutus Data Constructor Index 0 trong MeshJS. Cấu trúc này khớp 100% với kiểu <code>SwapDatum</code> trong Aiken On-chain:
+      <li><strong><code>getWalletInfoForTx()</code>:</strong> Lấy toàn bộ danh sách UTxO khả dụng, UTxO thế chấp
+        <code>collateral</code>, và <code>walletAddress</code> của người tạo lệnh (Creator).
+      </li>
+      <li><strong><code>deserializeAddress(walletAddress)</code>:</strong> Hàm giải mã địa chỉ ví dạng chuỗi (Bech32)
+        thành đối tượng chứa 2 khóa băm: <code>pubKeyHash</code> (Public Key Hash) và <code>stakeCredentialHash</code>
+        (Stake Key Hash).</li>
+      <li><strong><code>conStr0([...])</code>:</strong> Hàm tạo Plutus Data Constructor Index 0 trong MeshJS. Cấu trúc
+        này khớp 100% với kiểu <code>SwapDatum</code> trong Aiken On-chain:
         <ul>
-          <li><em>Trường 0:</em> <code>pubKeyAddress(pubKeyHash, stakeCredentialHash)</code> - Lưu thông tin địa chỉ người tạo lệnh.</li>
-          <li><em>Trường 1:</em> <code>value(toProvide)</code> - Danh sách tài sản Creator nạp vào kho khóa của Hợp đồng.</li>
-          <li><em>Trường 2:</em> <code>value(toReceive)</code> - Danh sách tài sản Creator yêu cầu người mua phải thanh toán lại.</li>
+          <li><em>Trường 0:</em> <code>pubKeyAddress(pubKeyHash, stakeCredentialHash)</code> - Lưu thông tin địa chỉ
+            người tạo lệnh.</li>
+          <li><em>Trường 1:</em> <code>value(toProvide)</code> - Danh sách tài sản Creator nạp vào kho khóa của Hợp
+            đồng.</li>
+          <li><em>Trường 2:</em> <code>value(toReceive)</code> - Danh sách tài sản Creator yêu cầu người mua phải thanh
+            toán lại.</li>
         </ul>
       </li>
-      <li><strong><code>.txOut(this.scriptAddress, toProvide)</code>:</strong> Tạo một Output chuyển đúng số lượng tài sản <code>toProvide</code> vào địa chỉ Hợp đồng Smart Contract (<code>scriptAddress</code>).</li>
-      <li><strong><code>.txOutInlineDatumValue(swapDatum, "JSON")</code>:</strong> Ghi trực tiếp <code>swapDatum</code> dưới dạng <strong>Inline Datum</strong> (chuẩn CIP-31) lên UTxO vừa tạo.</li>
+      <li><strong><code>.txOut(this.scriptAddress, toProvide)</code>:</strong> Tạo một Output chuyển đúng số lượng tài
+        sản <code>toProvide</code> vào địa chỉ Hợp đồng Smart Contract (<code>scriptAddress</code>).</li>
+      <li><strong><code>.txOutInlineDatumValue(swapDatum, "JSON")</code>:</strong> Ghi trực tiếp <code>swapDatum</code>
+        dưới dạng <strong>Inline Datum</strong> (chuẩn CIP-31) lên UTxO vừa tạo.</li>
     </ol>
 
     <h3 id="sec3-3">3.3. Hàm <code>acceptSwap</code>: Khớp Lệnh &amp; Lưu Ý Ví Nhận Creator</h3>
@@ -459,13 +498,24 @@ initiateSwap = async (
 };</code></pre>
     <h4>⚠️ ĐẶC BIỆT LƯU Ý HÀM <code>acceptSwap</code>:</h4>
     <ol>
-      <li><strong><code>deserializeDatum&lt;SwapDatum&gt;()</code>:</strong> Giải mã dữ liệu Plutus Data raw lưu trong <code>swapUtxo.output.plutusData</code> để lấy lại đối tượng <code>SwapDatum</code>.</li>
-      <li><strong><code>serializeAddressObj(inlineDatum.fields[0], networkId)</code>:</strong> Chuyển đổi dữ liệu <code>PubKeyAddress</code> trong Datum trở lại thành chuỗi địa chỉ ví Cardano chuẩn Bech32 (<code>initiatorAddress</code>).</li>
-      <li><strong><code>mConStr1([])</code>:</strong> Khai báo Redeemer Constructor Index 1, tương ứng với enum variant <code>Swap</code> trong Aiken On-chain.</li>
-      <li><strong>Output Thanh toán Bắt buộc:</strong> Phương thức <code>.txOut(initiatorAddress, MeshValue.fromValue(initiatorToReceive).toAssets())</code> tạo một Output giao dịch gửi chính xác số tài sản Creator yêu cầu về địa chỉ ví <code>initiatorAddress</code>.
-        <br><em>Cảnh báo bảo mật:</em> Nếu Off-chain gửi thiếu 1 Lovelace hoặc truyền sai địa chỉ nhận, Validator Aiken On-chain tại hàm <code>is_proceed_paid</code> sẽ trả về <code>False</code> và giao dịch lập tức bị hủy!
+      <li><strong><code>deserializeDatum&lt;SwapDatum&gt;()</code>:</strong> Giải mã dữ liệu Plutus Data raw lưu trong
+        <code>swapUtxo.output.plutusData</code> để lấy lại đối tượng <code>SwapDatum</code>.
       </li>
-      <li><strong>Nhận Token cho Buyer:</strong> Số token nằm trong UTxO của Script sau khi giải phóng sẽ tự động đổ về ví của người mua (Buyer) thông qua địa chỉ tiền thừa <code>.changeAddress(walletAddress)</code>.</li>
+      <li><strong><code>serializeAddressObj(inlineDatum.fields[0], networkId)</code>:</strong> Chuyển đổi dữ liệu
+        <code>PubKeyAddress</code> trong Datum trở lại thành chuỗi địa chỉ ví Cardano chuẩn Bech32
+        (<code>initiatorAddress</code>).
+      </li>
+      <li><strong><code>mConStr1([])</code>:</strong> Khai báo Redeemer Constructor Index 1, tương ứng với enum variant
+        <code>Swap</code> trong Aiken On-chain.
+      </li>
+      <li><strong>Output Thanh toán Bắt buộc:</strong> Phương thức
+        <code>.txOut(initiatorAddress, MeshValue.fromValue(initiatorToReceive).toAssets())</code> tạo một Output giao
+        dịch gửi chính xác số tài sản Creator yêu cầu về địa chỉ ví <code>initiatorAddress</code>.
+        <br><em>Cảnh báo bảo mật:</em> Nếu Off-chain gửi thiếu 1 Lovelace hoặc truyền sai địa chỉ nhận, Validator Aiken
+        On-chain tại hàm <code>is_proceed_paid</code> sẽ trả về <code>False</code> và giao dịch lập tức bị hủy!
+      </li>
+      <li><strong>Nhận Token cho Buyer:</strong> Số token nằm trong UTxO của Script sau khi giải phóng sẽ tự động đổ về
+        ví của người mua (Buyer) thông qua địa chỉ tiền thừa <code>.changeAddress(walletAddress)</code>.</li>
     </ol>
 
     <h3 id="sec3-4">3.4. Hàm <code>cancelSwap</code>: Hủy Lệnh &amp; Thêm Chữ Ký Bắt Buộc</h3>
@@ -500,9 +550,14 @@ initiateSwap = async (
 };</code></pre>
     <h4>⚠️ ĐẶC BIỆT LƯU Ý HÀM <code>cancelSwap</code>:</h4>
     <ol>
-      <li><strong><code>mConStr0([])</code>:</strong> Khai báo Redeemer Constructor Index 0, tương ứng với enum variant <code>Cancel</code> trong Aiken.</li>
-      <li><strong><code>requiredSignerHash(...)</code>:</strong> Đính kèm Public Key Hash của Creator vào danh sách chữ ký bắt buộc (<code>extra_signatories</code>) của Giao dịch.
-        <br><em>Cảnh báo bảo mật:</em> Nếu thiếu dòng <code>.requiredSignerHash(...)</code>, On-chain Validator tại hàm <code>key_signed</code> sẽ từ chối chi tiêu UTxO vì không thấy chứng thực quyền sở hữu từ Creator. Điều này bảo đảm không ai ngoại trừ chính chủ tạo lệnh có thể hủy lệnh và lấy lại tài sản.
+      <li><strong><code>mConStr0([])</code>:</strong> Khai báo Redeemer Constructor Index 0, tương ứng với enum variant
+        <code>Cancel</code> trong Aiken.
+      </li>
+      <li><strong><code>requiredSignerHash(...)</code>:</strong> Đính kèm Public Key Hash của Creator vào danh sách chữ
+        ký bắt buộc (<code>extra_signatories</code>) của Giao dịch.
+        <br><em>Cảnh báo bảo mật:</em> Nếu thiếu dòng <code>.requiredSignerHash(...)</code>, On-chain Validator tại hàm
+        <code>key_signed</code> sẽ từ chối chi tiêu UTxO vì không thấy chứng thực quyền sở hữu từ Creator. Điều này bảo
+        đảm không ai ngoại trừ chính chủ tạo lệnh có thể hủy lệnh và lấy lại tài sản.
       </li>
     </ol>
     <hr>
@@ -555,7 +610,8 @@ initiateSwap = async (
     </div>
 
     <h3 id="sec4-2">4.2. Quản lý Số lượng &amp; Quy đổi Đơn vị Lovelace</h3>
-    <p>Trên mạng Cardano, đơn vị cơ sở nhỏ nhất là <strong>Lovelace</strong> ($1 \text{ ADA} = 1,000,000 \text{ Lovelace}$).</p>
+    <p>Trên mạng Cardano, đơn vị cơ sở nhỏ nhất là <strong>Lovelace</strong> ($1 \text{ ADA} = 1,000,000 \text{
+      Lovelace}$).</p>
     <p>Để tránh sai lệch số dư thập phân trong Javascript/Typescript, ứng dụng định nghĩa 2 hàm helper quy đổi:</p>
     <pre><code class="language-typescript">// Chuyển 1 ADA (Hiển thị UI) -> 1,000,000 Lovelace (Dữ liệu thô gửi lên chain)
 const parseRawAmount = (amount: string): string => {
@@ -571,12 +627,15 @@ const formatDisplayAmount = (quantity: string): string => {
   return (amount / 1_000_000).toString();
 };</code></pre>
     <ul>
-      <li>Khi Creator nhập <code>50</code> ADA trên Form tạo lệnh, UI gọi <code>parseRawAmount("50")</code> để chuyển thành <code>"50000000"</code> Lovelace nạp vào Datum.</li>
-      <li>Khi lấy Datum từ chain về hiển thị danh sách Marketplace, UI gọi <code>formatDisplayAmount("50000000")</code> để chia lại cho $1,000,000$, hiển thị con số <code>50</code> ADA trên Swap Card.</li>
+      <li>Khi Creator nhập <code>50</code> ADA trên Form tạo lệnh, UI gọi <code>parseRawAmount("50")</code> để chuyển
+        thành <code>"50000000"</code> Lovelace nạp vào Datum.</li>
+      <li>Khi lấy Datum từ chain về hiển thị danh sách Marketplace, UI gọi <code>formatDisplayAmount("50000000")</code>
+        để chia lại cho $1,000,000$, hiển thị con số <code>50</code> ADA trên Swap Card.</li>
     </ul>
 
     <h3 id="sec4-3">4.3. Quản lý Marketplace &amp; Phân Quyền Nút Cancel theo Ví</h3>
-    <p>Trong giao diện <code>app/page.tsx</code>, ứng dụng quét tất cả UTxO đang nằm tại địa chỉ Script và giải mã Datum để hiển thị danh sách Marketplace:</p>
+    <p>Trong giao diện <code>app/page.tsx</code>, ứng dụng quét tất cả UTxO đang nằm tại địa chỉ Script và giải mã Datum
+      để hiển thị danh sách Marketplace:</p>
     <pre><code class="language-typescript">// 1. Quét danh sách UTxO tại địa chỉ Script qua Provider (Blockfrost)
 const utxos = await realProvider.fetchAddressUTxOs(contract.scriptAddress);
 
@@ -635,20 +694,46 @@ const parsedSwaps = utxos.map((utxo) => {
 })}</code></pre>
     <hr>
 
-    <h2 id="sec5">5. Checklist Triển khai Production &amp; Tổng kết Module 3</h2>
-    <h3>Checklist kiểm tra dApp trước khi lên Mainnet:</h3>
-    <ul>
-      <li><strong>Chuẩn hóa Datum Constructor:</strong> Đảm bảo <code>conStr0</code> Off-chain khớp 100% với <code>SwapDatum</code> On-chain.</li>
-      <li><strong>Đúng Ví &amp; Số lượng Thanh toán:</strong> Kiểm tra kĩ Output <code>.txOut(initiatorAddress, initiatorToReceive)</code> trong <code>acceptSwap</code>.</li>
-      <li><strong>Yêu cầu Chữ ký Creator:</strong> Luôn đính kèm <code>.requiredSignerHash(...)</code> trong <code>cancelSwap</code>.</li>
-      <li><strong>Xử lý Collateral:</strong> Đảm bảo hàm <code>getWalletCollateral</code> hoạt động mượt mà với các ví Cardano CIP-30.</li>
-      <li><strong>Chuyển đổi Đơn vị:</strong> Đảm bảo nhân/chia $1,000,000$ đối với Lovelace/ADA.</li>
-      <li><strong>Phân quyền UI:</strong> Khóa nút Cancel đối với những người dùng không phải là chủ nhân tạo lệnh (<code>isOwner</code>).</li>
-    </ul>
+    <h2 id="sec5">5. Bài Tập Thực Hành Off-Chain &amp; Frontend</h2>
+    <p>Nối tiếp 2 bài tập nâng cấp Smart Contract ở Bài giảng 2, bạn hãy cập nhật tầng Off-chain
+      (<code>lib/offchain.ts</code>) và giao diện Frontend (<code>app/page.tsx</code>) để hoàn thiện dApp:</p>
+    <h3>📝 Bài Tập 1: Tích Hợp Phí Nền Tảng (Parameterized Validator)</h3>
+    <p><strong>Yêu cầu:</strong></p>
+    <ol>
+      <li>Biên dịch lại <code>plutus.json</code> sau khi nâng cấp ở Bài 2 và cập nhật <code>MeshSwapContract</code>
+        (<code>lib/offchain.ts</code>) để nạp đúng tham số cấu hình (<code>fee_address</code>, <code>fee_amount</code>)
+        cho Parameterized Validator.</li>
+      <li>Cập nhật hàm <code>acceptSwap</code> để bổ sung output thanh toán phí nền tảng khi khớp lệnh.</li>
+      <li>Trên giao diện, hiển thị rõ mức phí nền tảng cho người mua trước khi bấm nút <strong>SWAP</strong>.</li>
+    </ol>
+    <h3>📝 Bài Tập 2: Tích Hợp Mốc Thời Gian Hết Hạn (Swap Deadline)</h3>
+    <p><strong>Yêu cầu:</strong></p>
+    <ol>
+      <li>Cập nhật cấu trúc tạo/giải mã <code>SwapDatum</code> trong <code>lib/offchain.ts</code> để lưu trữ và đọc
+        trường <code>deadline: Option&lt;POSIXTime&gt;</code> (<code>None</code> nếu không giới hạn thời gian,
+        <code>Some</code> nếu có hạn chót).
+      </li>
+      <li>Cập nhật <code>acceptSwap</code>: thiết lập cận trên thời gian hiệu lực giao dịch
+        (<code>invalidHereafter</code>) nằm trước <code>deadline</code> khi lệnh có đặt hạn chót.</li>
+      <li>Trên giao diện:
+        <ul>
+          <li>Bổ sung ô chọn thời hạn (<code>deadline</code>) tùy chọn khi tạo lệnh Swap (có thể để trống cho lệnh không
+            hết hạn).</li>
+          <li>Hiển thị trạng thái <strong>Không giới hạn / Còn hạn / Đã hết hạn</strong> trên từng lệnh; khóa nút
+            <strong>SWAP</strong> khi lệnh quá hạn nhưng vẫn cho phép chủ lệnh bấm <strong>CANCEL</strong>.
+          </li>
+        </ul>
+      </li>
+    </ol>
+    <hr>
 
-    <h3>Tổng kết Module 3:</h3>
-    <p>Chúc mừng các bạn đã hoàn thành bài giảng 3 và khép lại <strong>Module 3: Atomic Swap Smart Contract</strong>! Qua 3 bài giảng, bạn đã nắm trọn vẹn tư tưởng Atomic Swap, phân tích 3 trụ cột an toàn chống lỗ hổng Double Satisfaction On-chain, làm chủ MeshJS SDK dựng giao dịch Off-chain và xây dựng một giao diện Web3 hoàn chỉnh với Next.js.</p>
+    <h2 id="sec6">6. Tổng kết Module 3</h2>
+    <p>Chúc mừng các bạn đã hoàn thành bài giảng 3 và khép lại <strong>Module 3: Atomic Swap Smart Contract</strong>!
+      Qua 3 bài giảng, bạn đã nắm trọn vẹn tư tưởng Atomic Swap, phân tích 3 trụ cột an toàn chống lỗ hổng Double
+      Satisfaction On-chain, làm chủ MeshJS SDK dựng giao dịch Off-chain và xây dựng một giao diện Web3 hoàn chỉnh với
+      Next.js.</p>
   </div>
   <script>hljs.highlightAll();</script>
 </body>
+
 </html>

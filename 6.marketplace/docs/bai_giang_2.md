@@ -240,3 +240,15 @@ sequenceDiagram
     OffChain->>Validator: Chi tiêu UTxO Script (Buy Redeemer)
     Validator->>Validator: Phân tách 3 dòng tiền trên tx.outputs
 ```
+
+---
+
+## 5. Bài Tập Thực Hành
+
+1. **Xử lý ngưỡng min-UTxO cho `platform_fee_amount` và `royalty_amount` ở nhánh `Buy`**:
+   - Hiện tại nếu giá bán nhỏ (ví dụ 20 ADA, phí 2% = 0.4 ADA) thì output gửi phí về `owner`/`creator` sẽ vi phạm ngưỡng min-UTxO (~1 ADA) của Cardano.
+   - Hãy nâng cấp công thức tính phí: áp dụng mức sàn tối thiểu **1 ADA** nếu phí tính toán ra nhỏ hơn 1 ADA, đảm bảo phần tiền còn lại trả cho Seller vẫn hợp lệ, và viết unit test kiểm chứng trong `validators/tests/`.
+2. **Bổ sung tính năng Bán riêng / Whitelist (Private Listing)**:
+   - Thêm trường `allowed_buyers: List<Address>` vào `MarketplaceDatum`.
+   - Trong nhánh `Buy`: nếu `datum.allowed_buyers` là rỗng (`[]`), bất kỳ ai cũng có thể mua như bình thường; ngược lại, chỉ cho phép giao dịch thành công khi có chữ ký hợp lệ của **một địa chỉ** trong danh sách `allowed_buyers`. Viết unit test cho cả 3 trường hợp: danh sách rỗng (mở bán công khai), người mua thuộc whitelist (PASS) và người mua ngoài whitelist (REJECT).
+   - Cho phép trường này được cập nhật khi `Update`

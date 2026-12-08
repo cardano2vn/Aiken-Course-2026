@@ -1,0 +1,906 @@
+<p>Ở Bài 1, chúng ta đã nắm vững các nguyên lý vận hành của hệ thống CDP và kiến trúc Oracle. Trong bài này, chúng ta sẽ lần lượt xây dựng 2 Smart Contract cốt lõi bằng ngôn ngữ Aiken theo đúng mô hình phân tầng: <strong>Oracle Validator</strong> (quản lý Oracle NFT và cập nhật tỷ giá thị trường VND/ADA) và <strong>Stablecoin Validator</strong> (quản lý vị thế thế chấp CDP, đúc/đốt VNDC và thanh lý tài sản).</p>
+
+<blockquote style="margin: 16px 0 24px 0;">
+  <h4>📋 Mục lục bài học</h4>
+  <ol>
+    <li><a href="#sec-1">Oracle Multi-Purpose Validator</a><ul><li><a href="#sec-1-1">Phân chia Nhiệm vụ &amp; Tham số Hợp đồng</a></li><li><a href="#sec-1-2">Cấu trúc Dữ liệu Oracle On-chain</a></li><li><a href="#sec-1-3">Triển khai Mã nguồn Oracle Validator</a></li></ul></li>
+    <li><a href="#sec-2">Stablecoin Multi-Purpose Validator</a><ul><li><a href="#sec-2-1">Toán học Số nguyên trong DeFi</a></li><li><a href="#sec-2-2">Cơ chế Phí &amp; Thưởng của Hệ thống</a></li><li><a href="#sec-2-3">Phân chia Nhiệm vụ &amp; Tham số Hợp đồng</a></li><li><a href="#sec-2-4">Phân tích Hành động MINT (Checklist &amp; Mindmap)</a></li><li><a href="#sec-2-5">Triển khai Spend Handler</a></li><li><a href="#sec-2-6">Phân tích Hành động BURN (Checklist &amp; Mindmap)</a></li><li><a href="#sec-2-7">Phân tích Hành động LIQUIDATE (Checklist &amp; Mindmap)</a></li></ul></li>
+    <li><a href="#sec-3">On-chain Unit Testing</a><ul><li><a href="#sec-3-1">Danh mục Kiểm thử Oracle Contract (28 Kịch bản)</a></li><li><a href="#sec-3-2">Danh mục Kiểm thử Stablecoin Contract (49 Kịch bản)</a></li><li><a href="#sec-3-3">Thực thi Kiểm thử &amp; Đo lường Tài nguyên (Benchmarking)</a></li></ul></li>
+    <li><a href="#sec-4">Bài tập Thực hành Mở rộng</a></li>
+  </ol>
+</blockquote>
+
+<hr />
+
+<h2 id="sec-1">1. Oracle Multi-Purpose Validator</h2>
+<p>Hợp đồng <code>oracle.ak</code> giữ vai trò là "nguồn chân lý" cung cấp tỷ giá VND/ADA cho toàn bộ hệ thống CDP. Để hệ thống đạt mức bảo mật cao nhất và tinh gọn về mã nguồn, Oracle được thiết kế dưới dạng <strong>Multi-Purpose Validator</strong>: kết hợp cả vai trò Minting Policy (quản lý Oracle NFT) và Spending Script (quản lý UTxO chứa tỷ giá) vào cùng một khối logic.</p>
+<p>Ưu điểm vượt trội của thiết kế này là: <strong>Policy ID của Oracle NFT trùng khớp hoàn toàn với Script Hash của hợp đồng</strong>, mang lại khả năng tham chiếu chéo giữa 2 handler và đơn giản hóa quá trình xác minh, tìm nạp dữ liệu ở hợp đồng khác lẫn off-chain.</p>
+<p>Mint handler về bản chất là một one-shot minting policy, đảm bảo tạo ra duy nhất 1 Oracle NFT trên toàn mạng lưới.</p>
+
+<h4 id="sec-1-1">Phân chia Nhiệm vụ &amp; Tham số Hợp đồng</h4>
+
+<h5>Tham số Validator (Script Parameters)</h5>
+<p>Validator <code>oracle</code> nhận vào 3 tham số cố định khi biên dịch:</p>
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>Tham số</th>
+      <th>Kiểu dữ liệu</th>
+      <th>Handler sử dụng</th>
+      <th>Mục đích bảo mật &amp; Vận hành</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>utxo_ref</code></td>
+      <td><code>OutputReference</code></td>
+      <td><code>mint</code></td>
+      <td><strong>Param UTxO - Neo định danh One-Shot (TxHash # OutputIndex):</strong> Mỗi UTxO trên Cardano chỉ có thể bị chi tiêu duy nhất 1 lần trong toàn bộ lịch sử blockchain, việc ràng buộc giao dịch khởi tạo phải tiêu thụ <code>utxo_ref</code> này đảm bảo rằng Oracle NFT là độc bản (duy nhất trên toàn mạng), không ai có thể mint thêm lần thứ hai.</td>
+    </tr>
+    <tr>
+      <td><code>oracle_token_name</code></td>
+      <td><code>ByteArray</code></td>
+      <td><code>mint</code> &amp; <code>spend</code></td>
+      <td>Tên định danh của token NFT (quy ước: <code>"OracleNFT"</code>), giúp nhận diện tài sản trong danh mục Value.</td>
+    </tr>
+    <tr>
+      <td><code>operator_pkh</code></td>
+      <td><code>VerificationKeyHash</code></td>
+      <td><code>mint</code> &amp; <code>spend</code></td>
+      <td>Hash khóa công khai của ví Quản trị viên (Operator). Chỉ duy nhất địa chỉ nắm giữ khóa bí mật tương ứng mới có quyền thao tác với Oracle.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h5>Bảng Phân chia Nhiệm vụ Từng Hành động</h5>
+<p>Oracle chỉ bao gồm 3 hành động quản trị bởi Admin (Operator):</p>
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>Hành động</th>
+      <th>Handler kích hoạt</th>
+      <th>Vai trò &amp; Nhiệm vụ chính</th>
+      <th>Điều kiện then chốt</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>Init</code></td>
+      <td><code>mint</code></td>
+      <td>Đúc duy nhất 1 Oracle NFT và khởi tạo Oracle UTxO tại địa chỉ Script</td>
+      <td>Tiêu thụ đúng param UTxO (<code>utxo_ref</code>), output sạch chuyển về đúng <code>from_script(policy_id)</code> chứa duy nhất Oracle NFT (<code>has_nft_strict</code>), tỷ giá ban đầu <code>initial_rate &gt; 0</code>, có chữ ký Operator.</td>
+    </tr>
+    <tr>
+      <td><code>Update</code></td>
+      <td><code>spend</code></td>
+      <td>Cập nhật tỷ giá mới vào Continuing Output tại địa chỉ Script</td>
+      <td>Duy nhất 1 continuing output, bảo toàn nguyên vẹn Oracle NFT, tỷ giá mới <code>new_rate &gt; 0</code>, có chữ ký Operator.</td>
+    </tr>
+    <tr>
+      <td><code>Delete</code></td>
+      <td><code>spend</code> &amp; <code>mint</code></td>
+      <td>Giải phóng Oracle UTxO và đốt Oracle NFT</td>
+      <td>Đốt đúng 1 Oracle NFT (<code>quantity == -1</code>), có chữ ký Operator.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h4 id="sec-1-2">Cấu trúc Dữ liệu Oracle On-chain</h4>
+<p>Các dữ liệu của Oracle rất tinh gọn:</p>
+<pre><code>// Trích từ onchain/validators/oracle.ak:
+pub type OracleDatum {
+  /// Giá ADA tính bằng VND.
+  /// Ví dụ: 1 ADA = 24,000 VND -&gt; rate = 24000
+  rate: Int,
+}
+
+pub type OracleAction {
+  /// Mint Oracle NFT lần đầu -&gt; khởi tạo Oracle UTxO
+  Init
+  /// Cập nhật tỷ giá Oracle
+  Update
+  /// Tiêu thụ Oracle UTxO để đóng Oracle
+  Delete
+}</code></pre>
+<ul>
+  <li><code>rate</code>: Lưu trữ giá trị quy đổi của 1 ADA ra tiền đồng Việt Nam (VND). Vì Plutus VM chỉ hỗ trợ số nguyên, <code>rate</code> là số nguyên dương biểu thị giá quy đổi trực tiếp (ví dụ: <code>24_000</code> nghĩa là 1 ADA = 24,000 VND).</li>
+  <li><code>OracleAction</code>: Kiểu liệt kê biểu diễn 3 hành động quản trị, dùng chung cho cả redeemer của <code>mint</code> và <code>spend</code> handler: <code>Init</code> (chỉ sử dụng trong <code>mint</code> handler để đúc One-shot Oracle NFT và tạo UTxO ban đầu), <code>Update</code> (chỉ sử dụng trong <code>spend</code> handler khi Admin cập nhật tỷ giá mới vào Continuing Output), và <code>Delete</code> (sử dụng đồng thời cho cả <code>spend</code> và <code>mint</code> khi Admin muốn đóng Oracle).</li>
+</ul>
+
+<h4 id="sec-1-3">Triển khai Mã nguồn Oracle Validator</h4>
+<p>Logic của Oracle không quá phức tạp, chúng ta đi thẳng vào phân tích chi tiết mã nguồn của từng handler.</p>
+
+<h5>Mint Handler: Quản lý Vòng đời Oracle NFT</h5>
+<p>Handler <code>mint</code> chịu trách nhiệm xử lý 2 hành động <code>Init</code> và <code>Delete</code>. Mọi thao tác với Oracle bắt buộc phải có chữ ký của Quản trị viên (<code>operator_pkh</code>). Đồng thời, handler kiểm tra hành động mint chỉ thao tác trên đúng 1 loại asset <code>oracle_token_name</code> thuộc policy:</p>
+<pre><code>// Trích từ onchain/validators/oracle.ak:
+mint(redeemer: OracleAction, policy_id: PolicyId, transaction: Transaction) {
+  let Transaction { inputs, outputs, mint, extra_signatories, .. } = transaction
+
+  // Operator phải ký mọi hành động mint/burn
+  expect key_signed(extra_signatories, operator_pkh)
+
+  // Kiểm tra chỉ mint/burn đúng 1 asset duy nhất của policy này
+  expect [Pair(asset_name, quantity)] = mint
+    |&gt; assets.tokens(policy_id)
+    |&gt; dict.to_pairs()
+  expect asset_name == oracle_token_name
+  ...</code></pre>
+<p>Với nhánh <code>Init</code>, giao dịch bắt buộc phải tiêu thụ Param UTxO (One-shot Minting Proof):</p>
+<pre><code>// Trích từ onchain/validators/oracle.ak:
+let is_utxo_consumed = list.any(
+  inputs,
+  fn(input) { input.output_reference == utxo_ref },
+)</code></pre>
+<p>Hợp đồng gói các điều kiện kiểm tra UTxO Oracle vào biến <code>oracle_output_valid</code>: lọc danh sách outputs bằng <code>outputs_at</code> và đảm bảo duy nhất 1 UTxO chuyển về địa chỉ Script, bóc tách Inline Datum với tỷ giá ban đầu dương (<code>initial_rate &gt; 0</code>), đồng thời dùng <code>has_nft_strict</code> kiểm tra output sạch chỉ chứa đúng ADA và 1 Oracle NFT:</p>
+<pre><code>// Trích từ onchain/validators/oracle.ak:
+let oracle_output_valid = {
+  expect [oracle_output] = outputs_at(outputs, from_script(policy_id))
+
+  expect InlineDatum(raw_datum) = oracle_output.datum
+  expect OracleDatum { rate: initial_rate } = raw_datum
+
+  (initial_rate &gt; 0)? &amp;&amp; has_nft_strict(
+    oracle_output.value,
+    policy_id,
+    oracle_token_name,
+  )?
+}</code></pre>
+<p>Khối <code>and { ... }</code> kết hợp các điều kiện an toàn: tiêu thụ param UTxO, số lượng mint bằng 1, và <code>oracle_output_valid</code>:</p>
+<pre><code>// Trích từ onchain/validators/oracle.ak:
+and {
+  is_utxo_consumed?,
+  (quantity == 1)?,
+  oracle_output_valid?,
+}</code></pre>
+<p>Với nhánh <code>Delete</code>, khi Admin muốn hủy Oracle, giao dịch chỉ cho phép đốt đúng 1 Oracle NFT (<code>quantity == -1</code>):</p>
+<pre><code>// Trích từ onchain/validators/oracle.ak:
+Delete -&gt; (quantity == -1)?
+
+// Tất cả các hành động khác đều không được chấp nhận
+_ -&gt; fail</code></pre>
+
+<h5>Spend Handler: Cập nhật Tỷ giá &amp; Giải phóng UTxO</h5>
+<p>Handler <code>spend</code> bảo vệ UTxO chứa tỷ giá on-chain trong suốt quá trình vận hành. Mọi thao tác chi tiêu Oracle UTxO đều bắt buộc chữ ký của Admin thông qua <code>expect key_signed(...)</code>. Hợp đồng tìm kiếm <code>own_input</code> thông qua <code>own_ref</code> và dùng hàm <code>has_nft_strict</code> để khẳng định UTxO đang được chi tiêu chứa đúng Oracle NFT:</p>
+<pre><code>// Trích từ onchain/validators/oracle.ak:
+spend(
+  input_datum: Option&lt;OracleDatum&gt;,
+  redeemer: OracleAction,
+  own_ref: OutputReference,
+  transaction: Transaction,
+) {
+  let Transaction { inputs, outputs, extra_signatories, mint, .. } = transaction
+
+  // Operator phải ký mọi hành động
+  expect key_signed(extra_signatories, operator_pkh)
+
+  expect Some(own_input) = transaction.find_input(inputs, own_ref)
+  let own_address = own_input.output.address
+  expect Script(oracle_policy_id) = own_address.payment_credential
+
+  expect
+    has_nft_strict(
+      own_input.output.value,
+      oracle_policy_id,
+      oracle_token_name,
+    )
+  ...</code></pre>
+<p>Ở nhánh <code>Update</code>, giao dịch bắt buộc phải tạo duy nhất 1 Continuing Output tại <code>own_address</code> thông qua hàm tiện ích <code>outputs_at</code>, bảo toàn nguyên vẹn Oracle NFT và đảm bảo output sạch thông qua <code>has_nft_strict</code>, đồng thời cập nhật tỷ giá mới dương (<code>new_rate &gt; 0</code>) và khác tỷ giá cũ (<code>new_rate != current_rate</code>):</p>
+<pre><code>// Trích từ onchain/validators/oracle.ak:
+Update -&gt; {
+  expect Some(OracleDatum { rate: current_rate }) = input_datum
+  // Tìm continuing output
+  expect [oracle_output] = outputs_at(outputs, own_address)
+
+  let clean_output_with_oracle_nft = has_nft_strict(
+    oracle_output.value,
+    oracle_policy_id,
+    oracle_token_name,
+  )
+
+  let Output { datum, .. } = oracle_output
+  expect InlineDatum(raw_datum) = datum
+  expect OracleDatum { rate: new_rate } = raw_datum
+
+  and {
+    clean_output_with_oracle_nft?,
+    (new_rate &gt; 0)?,
+    (new_rate != current_rate)?,
+  }
+}</code></pre>
+<p>Ở nhánh <code>Delete</code>, khi Admin giải phóng Oracle UTxO, giao dịch bắt buộc phải tiêu hủy Oracle NFT trong trường <code>mint</code> (<code>quantity == -1</code>):</p>
+<pre><code>// Trích từ onchain/validators/oracle.ak:
+Delete -&gt;
+  assets.quantity_of(mint, oracle_policy_id, oracle_token_name) == -1</code></pre>
+
+<hr />
+
+<h2 id="sec-2">2. Stablecoin Multi-Purpose Validator</h2>
+<p>Chúng ta đến với <strong>trái tim</strong> của toàn bộ giao thức: <code>stablecoin.ak</code>. Validator này điều phối việc mở vị thế thế chấp, quản lý nợ VNDC, tính toán tỷ lệ an toàn, thu phí giao thức và xử lý thanh lý cưỡng chế khi thị trường biến động.</p>
+
+<h4 id="sec-2-1">Toán học Số nguyên trong DeFi</h4>
+<p>Để đảm bảo tính toán xác định tuyệt đối nhằm đạt sự đồng thuận mạng lưới, các hệ thống blockchain thường không hỗ trợ số thực dấu phẩy động (float, double) mà bắt buộc thực thi trên số nguyên (Int). Để biểu thị các giá trị mệnh giá nhỏ, blockchain thường chia nhỏ đơn vị tiền tệ và tính toán trên các đơn vị đó, ví dụ ADA có Lovelace, Bitcoin có Satoshi, Ethereum có Wei... Do đó trên blockchain chúng ta thường xuyên làm việc với các số nguyên lớn.</p>
+<p>Vấn đề nan giải nhất nằm ở phép chia: kết quả chỉ được làm tròn xuống và trả về phần nguyên với phép chia có dư, ví dụ: <code>5 &divide; 10 = 0</code>. Một chuỗi tính toán xuất hiện nhiều phép chia liên tiếp sẽ tích lũy sai số, dẫn đến kết quả cuối cùng có thể bị sai lệch lớn so với thực tế.</p>
+
+<h5>Quy tắc Cốt lõi: Quy về biểu thức tính toán có DUY NHẤT MỘT PHÉP CHIA</h5>
+<p>Khi một công thức có nhiều phép nhân và phép chia đan xen, luôn luôn gom toàn bộ <strong>các thừa số nhân lên tử số</strong>, và <strong>toàn bộ các thừa số chia xuống mẫu số</strong>. Tính kết quả tử số và mẫu số trước và chỉ thực hiện <strong>DUY NHẤT MỘT PHÉP CHIA</strong> ở bước cuối cùng:</p>
+<p style="text-align: center; margin: 16px 0; font-size: 1.05em;"><span style="display: inline-block; vertical-align: middle; text-align: center; margin: 0 6px;"><span style="display: block; border-bottom: 1px solid currentColor; padding: 2px 8px;">(A &times; B &times; C &times; ...)</span><span style="display: block; padding: 2px 8px;">(X &times; Y &times; ...)</span></span></p>
+<p>Aiken sử dụng kiểu số nguyên vô hạn độ dài (Arbitrary-precision Integer), do đó phép nhân thực hiện thoải mái mà không bao giờ lo bị tràn số (overflow).</p>
+
+<h5>Biểu thức tính mức vay tối đa (MAX_VNDC)</h5>
+<p>Giả sử người dùng thế chấp <code>COLLATERAL_LOVELACE</code> (= <code>1,000,000 &times; COLLATERAL_ADA</code>), tỷ giá Oracle là <code>R</code> (VND / ADA) và tỷ lệ thế chấp tối thiểu là <code>MCR = 150%</code>. Biểu thức tính mức VNDC vay tối đa ban đầu là <code>(COLLATERAL_ADA &times; R) / MCR</code>, sau khi quy về <strong>1 phép chia duy nhất</strong> theo Lovelace sẽ thu được:</p>
+<p style="text-align: center; margin: 16px 0; font-size: 1.05em;"><strong>MAX_VNDC</strong> = <span style="display: inline-block; vertical-align: middle; text-align: center; margin: 0 6px;"><span style="display: block; border-bottom: 1px solid currentColor; padding: 2px 8px;">COLLATERAL_LOVELACE &times; R</span><span style="display: block; padding: 2px 8px;">150 &times; 10,000</span></span></p>
+<blockquote style="margin: 16px 0 24px 0;">
+  <p>Phép chia số nguyên được làm tròn xuống — phù hợp khi tính giá trị tối đa vì giữ kết quả luôn ở phía an toàn (&le;).</p>
+</blockquote>
+<p>Hàm <code>max_mintable</code> trong code Aiken:</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+pub const mcr_percent: Int = 150
+
+pub fn max_mintable(collateral_lovelace: Int, rate: Int) -&gt; Int {
+  collateral_lovelace * rate / ( mcr_percent * 10_000 )
+}</code></pre>
+
+<h4 id="sec-2-2">Cơ chế Phí &amp; Thưởng của Hệ thống</h4>
+
+<h5>Zero-Fee khi gia nhập</h5>
+<p>Giao thức VNDC áp dụng chính sách <strong>Zero-Fee khi MINT</strong> (0% phí đúc): khuyến khích tối đa người dùng cung cấp thanh khoản (vay chi tiêu/tái đầu tư mà không bị khấu trừ phí ban đầu), kết hợp lợi thế kép cùng Native Staking khi người vay vẫn nhận trọn vẹn phần thưởng Staking ADA. Hệ thống chỉ thực hiện thu phí khi <strong>"thoát vị thế"</strong>: <code>Burn</code> hay <code>Liquidate</code>.</p>
+
+<h5>Phí giao thức khi BURN (<code>calculate_dev_fee</code>)</h5>
+<p>Với hành động <code>Burn</code>, hợp đồng trích lại 0.5% (<code>1 / 200</code>) tổng lượng ADA thế chấp làm phí vận hành gửi về ví Dev (<code>dev_address</code>). Tuy nhiên, sổ cái Cardano quy định mỗi UTxO tạo mới trên mạng lưới bắt buộc phải chứa <strong>một lượng ADA tối thiểu</strong> nhằm chống spam sổ cái (cỡ khoảng 1 ADA với các UTxO chỉ chứa ADA). Để xử lý quy tắc này, hệ thống VNDC quy định: với những khoản <code>dev_fee</code> tính toán &lt; 1 ADA, sẽ được làm tròn thành 1 ADA.</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+// MinUTxO — Lượng lovelace tối thiểu trong một đầu ra
+const min_utxo_lovelace: Int = 1_000_000
+// Phí dev: 0.5% = 1/200 collateral
+const dev_fee_divisor: Int = 200
+
+pub fn calculate_dev_fee(collateral_lovelace: Int) -&gt; Int {
+  let base_dev_fee = collateral_lovelace / dev_fee_divisor
+  math.max(min_utxo_lovelace, base_dev_fee)
+}</code></pre>
+
+<h5>Cơ chế Phân phối tài sản khi Thanh lý</h5>
+<p>Khi hành động thanh lý xảy ra, số lượng ADA thế chấp của vị thế sẽ được phân bổ thành 4 khoản, theo mô hình thác nước lần lượt qua các tầng ưu tiên:</p>
+<p><em>[📸 Chèn ảnh: liquidation_distribution.png — Cơ chế Phân phối tài sản khi Thanh lý]</em></p>
+
+<blockquote style="margin: 16px 0 24px 0;">
+  <h4>Mức thế chấp tối thiểu &amp; Lý do không cần kiểm tra Min UTxO cho Liquidator</h4>
+  <p>DApp quy định mức sàn thế chấp tối thiểu cho mỗi vị thế là <strong>10 ADA</strong> (<code>min_collateral_lovelace = 10_000_000</code>) nhằm ngăn chặn chia nhỏ khoản vay và chống spam sổ cái. Về mặt kỹ thuật giao dịch, toàn bộ số ADA Liquidator nhận về (Nợ gốc + Thưởng) được gom thẳng vào đầu ra tiền thừa (<strong>Change Output</strong>) của ví Liquidator; nếu thiếu, Coin Selection của <code>MeshTxBuilder</code> tự bù thêm UTxO. Về mặt kinh tế học, khi một vị thế bị thanh lý (CR &lt; 150%), giá trị nợ gốc quy đổi luôn thỏa mãn: <code>debt_lovelace &gt; collateral_lovelace / 1.5 &ge; 10 ADA / 1.5 &approx; 6.67 ADA &gt;&gt; 1 ADA</code>, nên Change Output về ví Liquidator luôn thừa điều kiện tạo UTxO hợp lệ.</p>
+</blockquote>
+
+<p>Để hiện thực hóa mô hình phân phối trên, hợp đồng Aiken triển khai hàm trợ giúp <code>calculate_liquidation_distribution</code>: trích xuất giá trị nợ gốc quy đổi theo Lovelace (<code>debt_lovelace</code>), tính phần dư <code>extra_value</code>, tự động miễn phí Dev nếu thị trường giảm quá sâu, và xác định khoản hoàn trả <code>owner_refund</code> tuân thủ luật Min UTxO:</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+fn calculate_liquidation_distribution(
+  collateral_lovelace: Int,
+  stablecoin_amount: Int,
+  current_rate: Int,
+) -&gt; (Int, Int) {
+  // Nợ gốc quy đổi theo Lovelace
+  let debt_lovelace = stablecoin_amount * 1_000_000 / current_rate
+  if debt_lovelace &gt;= collateral_lovelace {
+    (0, 0)
+  } else {
+    let extra_value = collateral_lovelace - debt_lovelace
+    let dev_fee = calculate_dev_fee(collateral_lovelace)
+
+    // Nếu số dư sau nợ không đủ trả phí dev -&gt; miễn phí dev để dồn trọn vẹn cho Liquidator
+    if extra_value &lt; dev_fee {
+      (0, 0)
+    } else {
+      let after_dev_paid = extra_value - dev_fee
+
+      let max_reward = collateral_lovelace / liquidator_reward_divisor
+      let liquidator_reward = math.min(after_dev_paid, max_reward)
+      let after_reward_paid = after_dev_paid - liquidator_reward
+      let owner_refund = if after_reward_paid &gt;= min_utxo_lovelace {
+        after_reward_paid
+      } else {
+        0
+      }
+
+      (dev_fee, owner_refund)
+    }
+  }
+}</code></pre>
+
+<h4 id="sec-2-3">Phân chia Nhiệm vụ &amp; Tham số Hợp đồng</h4>
+
+<h5>Phân chia Nhiệm vụ giữa Mint Handler và Spend Handler</h5>
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>Hành động</th>
+      <th>Handler kích hoạt</th>
+      <th>Nhiệm vụ của <code>spend</code> handler</th>
+      <th>Nhiệm vụ của <code>mint</code> handler</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>Mint</code></td>
+      <td><code>mint</code></td>
+      <td><em>(Không kích hoạt)</em></td>
+      <td>Kiểm tra trần dưới &ge; 10 ADA, mint 1 PositionToken gắn vào Script UTxO, đọc Oracle rate, kiểm tra sức vay CR &ge; 150%, xác minh chữ ký Owner.</td>
+    </tr>
+    <tr>
+      <td><code>Burn</code></td>
+      <td><code>spend</code> &amp; <code>mint</code></td>
+      <td>Xác nhận UTxO tiêu thụ chứa đúng 1 PositionToken, đốt đúng N VNDC nợ và đốt đúng 1 PositionToken.</td>
+      <td>Xác minh chữ ký Owner, thu đủ phí dev 0.5%, xác nhận đốt 1 PositionToken.</td>
+    </tr>
+    <tr>
+      <td><code>Liquidate</code></td>
+      <td><code>spend</code> &amp; <code>mint</code></td>
+      <td>Xác nhận UTxO tiêu thụ chứa đúng 1 PositionToken, đốt đúng N VNDC nợ và đốt đúng 1 PositionToken.</td>
+      <td>Đọc Oracle rate, xác thực CR &lt; 150%, phân phối tài sản thác nước (phí Dev, thưởng Liquidator, hoàn trả Owner), xác nhận đốt 1 PositionToken.</td>
+    </tr>
+  </tbody>
+</table>
+
+<blockquote style="margin: 16px 0 24px 0;">
+  <h4>Ủy quyền Trách nhiệm</h4>
+  <p><code>spend</code> handler được thiết kế tinh gọn, chỉ thực hiện các kiểm tra chung của 2 hành động <code>Burn</code> và <code>Liquidate</code>: tiêu thụ đúng UTxO chứa PositionToken và xác nhận lượng đốt nợ. Toàn bộ logic nghiệp vụ quan trọng được ủy thác trọn vẹn cho <code>mint</code> handler xử lý.</p>
+</blockquote>
+
+<h5>Các tham số Validator</h5>
+<p>Validator <code>stablecoin</code> nhận 3 tham số cấu hình tĩnh:</p>
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>Tham số</th>
+      <th>Kiểu dữ liệu</th>
+      <th>Vai trò &amp; Mục đích</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>oracle_script_hash</code></td>
+      <td><code>ByteArray</code></td>
+      <td>Script Hash của Oracle contract (đồng thời là Policy ID của Oracle NFT). Dùng để xác thực UTxO Oracle trong Reference Inputs.</td>
+    </tr>
+    <tr>
+      <td><code>oracle_token_name</code></td>
+      <td><code>ByteArray</code></td>
+      <td>Tên token của Oracle NFT (quy ước: <code>"OracleNFT"</code>).</td>
+    </tr>
+    <tr>
+      <td><code>dev_address</code></td>
+      <td><code>Address</code></td>
+      <td>Địa chỉ ví nhận phí vận hành giao thức (0.5%).</td>
+    </tr>
+  </tbody>
+</table>
+
+<h5>Hằng số Hệ thống &amp; Kiểu Dữ liệu On-chain</h5>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+/// MCR (Minimum Collateral Ratio) - Tỷ lệ thế chấp tối thiểu: 150%.
+/// Là hạn mức vay tối đa khi Mint và là ngưỡng kích hoạt thanh lý khi Liquidate.
+pub const mcr_percent: Int = 150
+
+pub const min_collateral_lovelace: Int = 10_000_000 // Mức thế chấp tối thiểu: 10 ADA
+pub const stablecoin_token_name: ByteArray = "VNDC"
+pub const position_token_name: ByteArray = "PositionToken"
+
+pub type PositionDatum {
+  owner: Address,
+  stablecoin_amount: Int,
+}
+
+pub type Action {
+  Mint
+  Burn
+  Liquidate
+}</code></pre>
+
+<h4 id="sec-2-4">Phân tích Hành động MINT (Checklist &amp; Mindmap)</h4>
+<p>Hành động <code>Mint</code> cho phép người dùng nạp ADA thế chấp vào Script và phát hành số lượng token VNDC tương ứng vào ví của mình. Logic kiểm tra trong nhánh <code>Mint</code> kết thúc bằng một khối <code>and</code> kết hợp <strong>8 điều kiện an toàn cốt lõi</strong>, được đánh số thứ tự từ <code>(1)</code> đến <code>(8)</code> tương ứng ngay trong sơ đồ checklist dưới đây để các bạn dễ dàng đối chiếu trực tiếp với mã nguồn.</p>
+<p><em>[📸 Chèn ảnh: mint.png — Sơ đồ Mindmap Checklist MINT]</em></p>
+
+<h5>Phân tích Chi tiết Logic Nghiệp vụ &amp; Mã nguồn</h5>
+<p>Handler <code>mint</code> chịu trách nhiệm quản lý toàn bộ vòng đời phát hành và thu hồi token nợ VNDC lẫn PositionToken. Trước khi phân nhánh kiểm tra hành động, handler thiết lập bước tiền kiểm tra (precheck) để đảm bảo giao dịch chỉ mint/burn đúng 2 loại token (<code>"VNDC"</code> và <code>"PositionToken"</code>) dưới <code>policy_id</code> của nó:</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak (Precheck chung của mint handler):
+mint(action: Action, policy_id: ByteArray, transaction: Transaction) {
+  let
+    Transaction {
+      inputs,
+      reference_inputs,
+      outputs,
+      extra_signatories,
+      mint,
+      ..
+    } = transaction
+
+  // Dưới policy_id này, giao dịch chỉ được phép mint/burn đúng 2 loại token ("VNDC" và "PositionToken")
+  expect dict.size(assets.tokens(mint, policy_id)) == 2
+
+  when action is { ... }
+}</code></pre>
+<p>Với nhánh <code>Mint</code>, trước tiên handler trích xuất số lượng VNDC và PositionToken được đúc, đồng thời gọi hàm trợ giúp <code>get_oracle_rate</code> để quét danh sách <code>reference_inputs</code> và lấy tỷ giá VND/ADA hiện thời:</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak (nhánh Mint):
+// Lấy số lượng token stablecoin được mint trong giao dịch này
+let stablecoin_minted =
+  assets.quantity_of(mint, policy_id, stablecoin_token_name)
+
+// Lấy số lượng PositionToken được mint trong giao dịch này
+let position_token_minted =
+  assets.quantity_of(mint, policy_id, position_token_name)
+
+// Đọc tỷ giá hiện tại từ Oracle
+let current_rate =
+  get_oracle_rate(
+    reference_inputs,
+    oracle_script_hash,
+    oracle_token_name,
+  )</code></pre>
+<p>Bên trong hàm trợ giúp <code>get_oracle_rate</code>, hợp đồng dùng tiện ích <code>inputs_at_with</code> từ <code>cocktail/vodka_inputs</code> để lọc UTxO thỏa mãn cả 3 điều kiện (thuộc địa chỉ Oracle Script, mang đúng Policy ID và đúng Asset Name với số lượng 1), rồi trích xuất và kiểm tra <code>rate &gt; 0</code>:</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+fn get_oracle_rate(
+  reference_inputs: List&lt;Input&gt;,
+  oracle_script_hash: ByteArray,
+  oracle_token_name: ByteArray,
+) -&gt; Int {
+  expect [oracle_input] =
+    inputs_at_with(
+      reference_inputs,
+      from_script(oracle_script_hash),
+      oracle_script_hash,
+      oracle_token_name,
+    )
+
+  expect InlineDatum(raw_datum) = oracle_input.output.datum
+  expect OracleDatum { rate } = raw_datum
+  expect rate &gt; 0
+  rate
+}</code></pre>
+<p>Tiếp theo, với thành phần <code>outputs</code>, hợp đồng kiểm soát UTxO vị thế trên cả 3 yếu tố: địa chỉ, datum và value. Điểm mấu chốt giúp bảo toàn quyền staking nằm ở cách kiểm tra địa chỉ script output: thay vì so sánh toàn bộ <code>o.address</code> với một địa chỉ Enterprise cố định (vốn ép <code>stake_credential</code> bằng <code>None</code>), validator chỉ lọc theo <code>payment_credential</code>, cho phép người dùng gắn thêm <code>stake_credential</code> của chính họ vào địa chỉ khóa ADA:</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+// Phải có đúng 1 Output gửi về script (Position UTxO)
+// Chỉ lọc thành phần payment_credential thay vì full address
+expect [position_output] = list.filter(
+  outputs,
+  fn(o) { o.address.payment_credential == Script(policy_id) },
+)</code></pre>
+<blockquote style="margin: 16px 0 24px 0;">
+  <p>Về mặt kỹ thuật hợp đồng hoàn toàn có thể không cần khống chế thành phần stake để tạo sự linh hoạt. Tuy nhiên, ở điều kiện <code>(7)</code> trong khối <code>and</code> kết thúc nhánh, hợp đồng vẫn chủ động so khớp <code>(position_output.address.stake_credential == owner.stake_credential)?</code> như một lớp phòng vệ thêm, đề phòng tầng off-chain hoặc ví người dùng bị tấn công và âm thầm ghép vào địa chỉ stake lạ của hacker nhằm chiếm đoạt phần thưởng staking.</p>
+</blockquote>
+<p>Ngay sau đó, hợp đồng bóc tách <code>PositionDatum</code> từ UTxO vị thế này để trích xuất địa chỉ <code>owner</code>, số nợ <code>stablecoin_amount</code> và lượng ADA thế chấp <code>collateral_lovelace</code>:</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+// Đọc PositionDatum từ Output đó
+expect InlineDatum(raw_datum) = position_output.datum
+expect PositionDatum { owner, stablecoin_amount } = raw_datum
+
+// Khoản thế chấp khóa trong hợp đồng
+let collateral_lovelace = lovelace_of(position_output.value)
+
+// Lấy số lượng token VNDC được mint trong giao dịch này
+let stablecoin_minted = assets.quantity_of(
+  mint,
+  policy_id,
+  stablecoin_token_name,
+)
+
+// Lấy số lượng PositionToken được mint trong giao dịch này
+let position_token_minted = assets.quantity_of(
+  mint,
+  policy_id,
+  position_token_name,
+)</code></pre>
+<p>Về giá trị tài sản trong output (<code>position_output.value</code>), hợp đồng bắt buộc vị thế phải chứa đúng 1 <code>PositionToken</code> định danh và lượng ADA thế chấp không dưới 10 ADA (<code>min_collateral_lovelace</code>).</p>
+<blockquote style="margin: 16px 0 24px 0;">
+  <h4>Bản chất hàm <code>has_nft_strict</code></h4>
+  <p>Tên hàm <code>has_nft_strict</code> dễ gây hiểu nhầm vì xét trên toàn mạng, <code>PositionToken</code> là một token có thể thay thế (Fungible Token). Tuy nhiên, hàm này chỉ kiểm tra cục bộ bên trong một đầu ra duy nhất: xác nhận UTxO đó chứa đúng 1 <code>PositionToken</code> và hoàn toàn "sạch" (chỉ gồm Lovelace và <code>PositionToken</code>, không lẫn token rác). Vì mỗi vị thế chỉ gắn đúng 1 token định danh, dùng <code>has_nft_strict(position_output.value, policy_id, position_token_name)</code> là phù hợp.</p>
+</blockquote>
+<p>Cuối cùng, nhánh <code>Mint</code> kết thúc bằng khối điều kiện <code>and { ... }</code> kết hợp <strong>8 tiêu chí an toàn</strong>, đánh số thứ tự từ <code>(1)</code> đến <code>(8)</code> khớp 1-1 với sơ đồ Checklist:</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+and {
+  // (1) Lượng collateral phải tối thiểu là 10 ADA
+  (collateral_lovelace &gt;= min_collateral_lovelace)?,
+  // (2) Không mint quá hạn mức vay tối đa
+  (max_mintable(collateral_lovelace, current_rate) &gt;= stablecoin_minted)?,
+  // (3) Số lượng stablecoin phải dương
+  (stablecoin_minted &gt; 0)?,
+  // (4) stablecoin_amount ghi chép trong datum phải khớp với lượng mint thực tế
+  (stablecoin_amount == stablecoin_minted)?,
+  // (5) Mint đúng 1 PositionToken
+  (position_token_minted == 1)?,
+  // (6) Output sạch và chứa đúng 1 PositionToken
+  has_nft_strict(position_output.value, policy_id, position_token_name)?,
+  // (7) Thành phần stake của địa chỉ Output là stake của owner -&gt; Bảo toàn quyền stake cho owner
+  (position_output.address.stake_credential == owner.stake_credential)?,
+  // (8) Chủ vị thế phải ký giao dịch
+  key_signed(extra_signatories, address_payment_key(owner))?,
+}</code></pre>
+
+<h4 id="sec-2-5">Triển khai Spend Handler</h4>
+<p>Sau khi người vay mở vị thế (<code>Mint</code>), số lượng ADA thế chấp được khóa an toàn bên trong Script UTxO kèm 1 <code>PositionToken</code>. Trước khi xem tiếp khối kiểm tra chính của 2 hành động còn lại trong <code>mint</code> handler, chúng ta chuyển qua xem <code>spend</code> handler — được thiết lập như bước tiền kiểm tra chung của cả <code>Burn</code> và <code>Liquidate</code>.</p>
+<p>Tại đây, handler trích xuất <code>stablecoin_amount</code> từ Datum, tìm UTxO đang được chi tiêu (<code>own_input</code>) qua <code>own_ref</code> và kiểm tra UTxO này chứa đúng 1 PositionToken:</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+spend(
+  input_datum: Option&lt;PositionDatum&gt;,
+  _redeemer: Data,
+  own_ref: OutputReference,
+  transaction: Transaction,
+) {
+  expect Some(datum) = input_datum
+  let PositionDatum { stablecoin_amount, .. } = datum
+  expect stablecoin_amount &gt; 0
+  let Transaction { inputs, mint, .. } = transaction
+
+  expect Some(own_input) = find_input(inputs, own_ref)
+  expect Script(own_policy_id) = own_input.output.address.payment_credential
+
+  let input_has_position_token = assets.quantity_of(
+    own_input.output.value,
+    own_policy_id,
+    position_token_name,
+  ) == 1</code></pre>
+<p>Cuối cùng, nó kiểm tra giao dịch có đốt đúng số lượng VNDC nợ (<code>stablecoin_burn_qty == -stablecoin_amount</code>) và đúng 1 PositionToken (<code>position_burn_qty == -1</code>) hay không:</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+  let stablecoin_burn_qty = assets.quantity_of(
+    mint,
+    own_policy_id,
+    stablecoin_token_name,
+  )
+  let position_burn_qty = assets.quantity_of(
+    mint,
+    own_policy_id,
+    position_token_name,
+  )
+
+  and {
+    input_has_position_token?,
+    (stablecoin_burn_qty == -stablecoin_amount)?,
+    (position_burn_qty == -1)?,
+  }
+}</code></pre>
+<blockquote style="margin: 16px 0 24px 0;">
+  <p>Việc xác minh cặp token được đốt giúp <code>spend</code> handler chắc chắn rằng 1 trong 2 nhánh <code>Burn</code> hoặc <code>Liquidate</code> ở <code>mint</code> handler sẽ được kích hoạt và yên tâm giao việc kiểm tra các nghiệp vụ riêng còn lại cho từng nhánh này.</p>
+</blockquote>
+
+<h4 id="sec-2-6">Phân tích Hành động BURN (Checklist &amp; Mindmap)</h4>
+<p>Hành động <code>Burn</code> cho phép chủ vị thế chủ động thanh toán toàn bộ khoản nợ VNDC để giải chấp và nhận lại toàn bộ tài sản thế chấp ADA của mình. Hợp đồng lọc danh sách <code>inputs</code> để đảm bảo giao dịch tiêu thụ duy nhất 1 UTxO từ Script (chắc chắn <code>spend</code> handler cũng được kích hoạt), sau đó trích xuất <code>owner</code> và tính phí dev:</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+Burn -&gt; {
+  // Phải có đúng 1 Input từ địa chỉ script (Position UTxO được giải phóng)
+  expect [position_input] =
+    list.filter(
+      inputs,
+      fn(i) { i.output.address.payment_credential == Script(policy_id) },
+    )
+
+  // Đọc datum từ Position Input
+  expect InlineDatum(raw_datum) = position_input.output.datum
+  expect PositionDatum { owner, .. } = raw_datum
+
+  let collateral_lovelace = lovelace_of(position_input.output.value)
+  let dev_fee = calculate_dev_fee(collateral_lovelace)
+
+  // Kiểm tra phí dev
+  let dev_paid = paid_enough(outputs, dev_address, dev_fee)</code></pre>
+<p>Hàm trợ giúp <code>paid_enough</code> dùng <code>list.foldl</code> duyệt toàn bộ danh sách <code>outputs</code> để tính tổng Lovelace gửi tới <code>recipient</code> và kiểm tra xem lượng Lovelace đó có đảm bảo <code>min_amount</code> hay không (tự động trả về <code>True</code> nếu <code>min_amount &lt;= 0</code>):</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+fn paid_enough(
+  outputs: List&lt;Output&gt;,
+  recipient: Address,
+  min_amount: Int,
+) -&gt; Bool {
+  if min_amount &lt;= 0 {
+    True
+  } else {
+    let total =
+      list.foldl(
+        outputs,
+        0,
+        fn(output, total) {
+          if output.address == recipient {
+            total + lovelace_of(output.value)
+          } else {
+            total
+          }
+        },
+      )
+    total &gt;= min_amount
+  }
+}</code></pre>
+<p>Cuối cùng, khối <code>and { ... }</code> ràng buộc chữ ký của <code>owner</code> và kiểm tra phí dev đã được chuyển đầy đủ:</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+  and {
+    // Chủ vị thế phải ký 
+    key_signed(extra_signatories, address_payment_key(owner))?,
+    // Phí dev phải được trả
+    dev_paid?,
+  }
+}</code></pre>
+
+<h4 id="sec-2-7">Phân tích Hành động LIQUIDATE (Checklist &amp; Mindmap)</h4>
+<p>Hành động <code>Liquidate</code> cho phép bất kỳ ai (Liquidator) thanh toán khoản nợ VNDC thay cho một vị thế bị thủng ngưỡng an toàn (CR &lt; 150%) để nhận phần thưởng khuyến khích bằng ADA thế chấp. Tương tự <code>Burn</code>, nhánh này đảm bảo giao dịch tiêu thụ đúng 1 UTxO từ Script, đồng thời đọc tỷ giá mới nhất từ Oracle:</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+Liquidate -&gt; {
+  // Đọc tỷ giá hiện tại từ Oracle
+  let current_rate =
+    get_oracle_rate(
+      reference_inputs,
+      oracle_script_hash,
+      oracle_token_name,
+    )
+
+  // Phải có đúng 1 Input từ script (vị thế bị thanh lý)
+  expect [position_input] =
+    list.filter(
+      inputs,
+      fn(i) { i.output.address.payment_credential == Script(policy_id) },
+    )
+
+  expect InlineDatum(raw_datum) = position_input.output.datum
+  expect PositionDatum { owner, stablecoin_amount } = raw_datum
+
+  let collateral_lovelace = lovelace_of(position_input.output.value)</code></pre>
+<p>Kiểm tra điều kiện kích hoạt thanh lý: sức vay tối đa hiện tại của khoản thế chấp phải nhỏ hơn khoản nợ thực tế (<code>max_mintable(collateral, current_rate) &lt; stablecoin_amount &hArr; CR &lt; 150%</code>):</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+  let is_liquidatable = max_mintable(
+    collateral_lovelace,
+    current_rate,
+  ) &lt; stablecoin_amount</code></pre>
+<p>Hợp đồng gọi <code>calculate_liquidation_distribution</code> để tính toán phần phí dev (<code>dev_fee</code>) và tiền dư hoàn trả (<code>owner_refund</code>), sau đó kiểm tra các bên liên quan có nhận đủ số Lovelace tương ứng hay không thông qua biến <code>all_paid</code>:</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+  let (dev_fee, owner_refund) = calculate_liquidation_distribution(
+    collateral_lovelace,
+    stablecoin_amount,
+    current_rate,
+  )
+
+  // Kiểm tra các Output phân phối đủ ADA
+  let all_paid =
+    if dev_address == owner {
+      paid_enough(outputs, dev_address, dev_fee + owner_refund)
+    } else {
+      paid_enough(outputs, dev_address, dev_fee) &amp;&amp; paid_enough(
+        outputs,
+        owner,
+        owner_refund,
+      )
+    }</code></pre>
+
+<blockquote style="margin: 16px 0 24px 0;">
+  <h4>Phòng chống Lỗ hổng Double Satisfaction Attack</h4>
+  <p>Việc rẽ nhánh khi <code>dev_address == owner</code> là một biện pháp kỹ thuật nhằm ngăn chặn lỗ hổng <strong>Double Satisfaction</strong>. Nếu hợp đồng chỉ kiểm tra riêng rẽ cho từng khoản <code>paid_enough(outputs, dev_address, dev_fee) &amp;&amp; paid_enough(outputs, owner, owner_refund)</code>, thì khi <code>dev_address</code> và <code>owner</code> trùng nhau, người thanh lý gian lận chỉ cần tạo <strong>duy nhất 1 output</strong> gửi về địa chỉ này với số tiền bằng <code>max(dev_fee, owner_refund)</code> để đánh lừa cả hai hàm kiểm tra. Bằng cách gom lại thành một lần kiểm tra duy nhất trên tổng số tiền <code>dev_fee + owner_refund</code> trong nhánh <code>dev_address == owner</code>, hợp đồng loại bỏ hoàn toàn khả năng bị khai thác lỗ hổng này.</p>
+</blockquote>
+
+<p>Cuối cùng, khối <code>and { ... }</code> xác nhận vị thế thực sự rơi vào diện thanh lý và các output phân chia tài sản chuẩn xác:</p>
+<pre><code>// Trích từ onchain/validators/stablecoin.ak:
+  and {
+    is_liquidatable?,
+    all_paid?,
+  }
+}</code></pre>
+
+<hr />
+
+<h2 id="sec-3">3. On-chain Unit Testing</h2>
+<p>Mã nguồn hợp đồng của chúng ta được kiểm thử toàn diện với <strong>77 kịch bản kiểm thử</strong> bao gồm cả Unit Testing (68 kịch bản) và Property-Based Testing (9 kịch bản với <code>aiken/fuzz</code>) được đặt trong thư mục <code>onchain/validators/tests/</code>.</p>
+
+<h4 id="sec-3-1">Danh mục Kiểm thử Oracle Contract (28 Kịch bản)</h4>
+<p>Tệp kiểm thử: <code>onchain/validators/tests/oracle.test.ak</code> (24 Unit Tests) và <code>tests/oracle_property.test.ak</code> (4 Property Tests).</p>
+
+<h5>A. Spend Handler (12 tests)</h5>
+<p>Quản lý việc tiêu thụ Oracle UTxO để cập nhật tỷ giá mới hoặc giải phóng/đóng Oracle.</p>
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>STT</th>
+      <th>Tên hàm kiểm thử</th>
+      <th>Phân loại</th>
+      <th>Quy tắc nghiệp vụ &amp; Bẫy bảo mật kiểm chứng</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>1</td><td><code>oracle_update_succeeds_for_signed_operator</code></td><td>Positive Case</td><td>Cập nhật tỷ giá hợp lệ khi Operator ký giao dịch, tỷ giá mới R<sub>new</sub> &gt; 0 và khác tỷ giá hiện tại.</td></tr>
+    <tr><td>2</td><td><code>oracle_update_fails_without_operator_signature</code></td><td>Negative Case</td><td>Từ chối cập nhật khi thiếu chữ ký của Operator (<code>key_signed</code>).</td></tr>
+    <tr><td>3</td><td><code>oracle_update_fails_for_non_positive_rate</code></td><td>Negative Case</td><td>Từ chối cập nhật khi tỷ giá mới &le; 0 (<code>new_rate &gt; 0</code>).</td></tr>
+    <tr><td>4</td><td><code>oracle_update_fails_when_rate_unchanged</code></td><td>Negative Case</td><td>Chống spam giao dịch rác: Từ chối cập nhật vô nghĩa khi tỷ giá mới trùng với tỷ giá cũ (<code>new_rate != current_rate</code>).</td></tr>
+    <tr><td>5</td><td><code>oracle_update_fails_when_output_not_clean</code></td><td>Negative Case</td><td>Chống tấn công bụi (Dust attack): Từ chối khi continuing output chứa thêm token lạ vi phạm <code>has_nft_strict</code>.</td></tr>
+    <tr><td>6</td><td><code>oracle_spend_fails_when_own_input_missing</code></td><td>Negative Case</td><td>Từ chối khi giao dịch không tìm thấy chính Oracle UTxO đầu vào (<code>find_input</code>).</td></tr>
+    <tr><td>7</td><td><code>oracle_spend_fails_when_input_lacks_oracle_nft</code></td><td>Negative Case</td><td>Chặn tiêu thụ UTxO giả mạo không chứa đúng Oracle NFT (<code>has_nft_strict</code>).</td></tr>
+    <tr><td>8</td><td><code>oracle_update_fails_when_multiple_continuing_outputs</code></td><td>Negative Case</td><td>Chống phân bản (Cloning attack): Từ chối khi kẻ tấn công cố tình tạo nhiều hơn 1 Oracle continuing output.</td></tr>
+    <tr><td>9</td><td><code>oracle_update_fails_when_continuing_output_missing_datum</code></td><td>Negative Case</td><td>Từ chối khi continuing output thiếu Inline Datum hoặc sai cấu trúc <code>OracleDatum</code>.</td></tr>
+    <tr><td>10</td><td><code>oracle_delete_succeeds_for_signed_operator</code></td><td>Positive Case</td><td>Đóng và tiêu thụ Oracle UTxO thành công khi Operator ký và đồng thời đốt Oracle NFT.</td></tr>
+    <tr><td>11</td><td><code>oracle_delete_fails_without_burning_nft</code></td><td>Negative Case</td><td>Chống tẩu tán NFT: Từ chối đóng Oracle trong <code>spend</code> nếu không đốt Oracle NFT (<code>quantity == -1</code>).</td></tr>
+    <tr><td>12</td><td><code>oracle_delete_fails_without_operator_signature</code></td><td>Negative Case</td><td>Từ chối đóng Oracle trong <code>spend</code> nếu thiếu chữ ký Operator.</td></tr>
+  </tbody>
+</table>
+
+<h5>B. Mint Handler (12 tests)</h5>
+<p>Quản lý vòng đời phát hành One-shot và tiêu hủy Oracle NFT.</p>
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>STT</th>
+      <th>Tên hàm kiểm thử</th>
+      <th>Phân loại</th>
+      <th>Quy tắc nghiệp vụ &amp; Bẫy bảo mật kiểm chứng</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>13</td><td><code>oracle_nft_mint_succeeds_once_with_bound_utxo</code></td><td>Positive Case</td><td>Đúc đúng 1 Oracle NFT lần đầu (Init) thành công khi tiêu thụ One-shot UTxO tham chiếu.</td></tr>
+    <tr><td>14</td><td><code>oracle_nft_mint_fails_without_consuming_bound_utxo</code></td><td>Negative Case</td><td>Chống đúc lậu: Thất bại khi không tiêu thụ đúng One-shot UTxO được khóa trong tham số validator.</td></tr>
+    <tr><td>15</td><td><code>oracle_nft_mint_fails_when_rate_non_positive</code></td><td>Negative Case</td><td>Thất bại khi khởi tạo Oracle NFT với tỷ giá ban đầu &le; 0.</td></tr>
+    <tr><td>16</td><td><code>oracle_nft_mint_fails_without_operator_signature</code></td><td>Negative Case</td><td>Thất bại khi đúc Oracle NFT mà thiếu chữ ký của Operator.</td></tr>
+    <tr><td>17</td><td><code>oracle_nft_mint_fails_when_output_not_clean</code></td><td>Negative Case</td><td>Thất bại khi output nhận Oracle NFT bị pha tạp tài sản hoặc token khác.</td></tr>
+    <tr><td>18</td><td><code>oracle_nft_mint_fails_when_multiple_assets_minted</code></td><td>Negative Case</td><td>Thất bại khi mint kèm thêm bất kỳ asset nào khác trong cùng Policy ID (<code>dict.to_pairs</code>).</td></tr>
+    <tr><td>19</td><td><code>oracle_nft_mint_fails_when_wrong_token_name</code></td><td>Negative Case</td><td>Thất bại khi đúc sai tên token (phải chuẩn xác <code>"OracleNFT"</code>).</td></tr>
+    <tr><td>20</td><td><code>oracle_nft_mint_fails_when_multiple_script_outputs</code></td><td>Negative Case</td><td>Thất bại khi tạo nhiều hơn 1 script output nhận NFT.</td></tr>
+    <tr><td>21</td><td><code>oracle_nft_mint_fails_when_missing_inline_datum</code></td><td>Negative Case</td><td>Thất bại khi script output nhận NFT thiếu Inline Datum.</td></tr>
+    <tr><td>22</td><td><code>oracle_nft_burn_succeeds_for_signed_operator</code></td><td>Positive Case</td><td>Đốt Oracle NFT (Delete) thành công khi Operator ký và số lượng đốt đúng bằng -1.</td></tr>
+    <tr><td>23</td><td><code>oracle_nft_burn_fails_without_operator_signature</code></td><td>Negative Case</td><td>Thất bại khi đốt Oracle NFT mà không có chữ ký Operator.</td></tr>
+    <tr><td>24</td><td><code>oracle_nft_burn_fails_when_quantity_not_negative_one</code></td><td>Negative Case</td><td>Thất bại khi số lượng đốt khác -1 (ví dụ cố tình đốt -2 token).</td></tr>
+  </tbody>
+</table>
+
+<h5>C. Oracle Property-Based Tests (4 tests / 400 runs)</h5>
+<p>Chứng minh tính bất biến toán học với <code>aiken/fuzz</code>:</p>
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>STT</th>
+      <th>Tên hàm kiểm thử Fuzz</th>
+      <th>Phân loại</th>
+      <th>Tính chất bất biến được chứng minh (Invariant)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>25</td><td><code>prop_oracle_update_succeeds_for_any_positive_rate</code></td><td>Property Case</td><td>Mọi giá trị tỷ giá ngẫu nhiên R &gt; 0 (R &ne; R<sub>current</sub>) đều cập nhật thành công nếu có chữ ký Operator.</td></tr>
+    <tr><td>26</td><td><code>prop_oracle_update_fails_for_non_positive_rate</code></td><td>Property Case</td><td>Mọi giá trị tỷ giá ngẫu nhiên R &le; 0 luôn bị từ chối cập nhật trên mọi lượt thử.</td></tr>
+    <tr><td>27</td><td><code>prop_oracle_update_always_fails_without_signature</code></td><td>Property Case</td><td>Mọi nỗ lực cập nhật không có chữ ký Operator đều thất bại dù dữ liệu tỷ giá hợp lệ.</td></tr>
+    <tr><td>28</td><td><code>prop_oracle_nft_mint_succeeds_with_bound_utxo</code></td><td>Property Case</td><td>Mọi tham số One-shot UTxO ngẫu nhiên đều khởi tạo NFT thành công khi UTxO đó được tiêu thụ thực tế.</td></tr>
+  </tbody>
+</table>
+
+<h4 id="sec-3-2">Danh mục Kiểm thử Stablecoin Contract (49 Kịch bản)</h4>
+<p>Tệp kiểm thử: <code>onchain/validators/tests/stablecoin.test.ak</code> (44 Unit Tests) và <code>tests/stablecoin_property.test.ak</code> (5 Property Tests).</p>
+
+<h5>a. Nhánh Mint của Mint Handler (19 tests)</h5>
+<p>Quản lý việc mở vị thế thế chấp CDP, khóa ADA và đúc đồng thời VNDC cùng PositionToken.</p>
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>STT</th>
+      <th>Tên hàm kiểm thử</th>
+      <th>Phân loại</th>
+      <th>Quy tắc nghiệp vụ &amp; Bẫy bảo mật kiểm chứng</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>1</td><td><code>mint_stablecoin_succeeds_when_collateralized</code></td><td>Positive Case</td><td>Đúc VNDC thành công khi thế chấp đủ &ge; 150% MCR và tài sản &ge; 10 ADA.</td></tr>
+    <tr><td>2</td><td><code>mint_stablecoin_fails_without_owner_signature</code></td><td>Negative Case</td><td>Từ chối mở vị thế khi thiếu chữ ký người thế chấp (<code>address_payment_key(owner)</code>).</td></tr>
+    <tr><td>3</td><td><code>mint_stablecoin_fails_when_over_collateral_limit</code></td><td>Negative Case</td><td>Chống vỡ nợ: Từ chối khi cố đúc vượt quá hạn mức vay an toàn tối đa (<code>max_mintable</code>).</td></tr>
+    <tr><td>4</td><td><code>mint_stablecoin_fails_when_below_min_collateral</code></td><td>Negative Case</td><td>Chống tấn công bụi: Từ chối khi tài sản thế chấp &lt; 10 ADA (&lt; 10,000,000 lovelace).</td></tr>
+    <tr><td>5</td><td><code>mint_stablecoin_succeeds_with_matching_stake_credential</code></td><td>Positive Case</td><td>Bảo toàn quyền Staking: Thành công khi Position Output giữ nguyên Stake Credential của Owner.</td></tr>
+    <tr><td>6</td><td><code>mint_stablecoin_fails_when_stake_credential_mismatched</code></td><td>Negative Case</td><td>Chống chiếm đoạt Staking: Từ chối khi Position Output bị đổi sang Stake Credential lạ.</td></tr>
+    <tr><td>7</td><td><code>mint_stablecoin_fails_when_policy_has_only_one_token</code></td><td>Negative Case</td><td>Chống gian lận đúc: Từ chối khi giao dịch chỉ đúc 1 token (thiếu PositionToken định danh).</td></tr>
+    <tr><td>8</td><td><code>mint_stablecoin_fails_when_policy_has_extra_token</code></td><td>Negative Case</td><td>Từ chối khi đúc kèm thêm token thứ 3 trong cùng Policy ID (<code>dict.size == 2</code>).</td></tr>
+    <tr><td>9</td><td><code>mint_stablecoin_fails_when_mint_quantity_zero</code></td><td>Negative Case</td><td>Từ chối khi số lượng VNDC đúc bằng 0 (<code>stablecoin_minted &gt; 0</code>).</td></tr>
+    <tr><td>10</td><td><code>mint_stablecoin_fails_when_oracle_ref_missing</code></td><td>Negative Case</td><td>Từ chối khi giao dịch thiếu Reference Input chứa Oracle UTxO.</td></tr>
+    <tr><td>11</td><td><code>mint_stablecoin_fails_when_multiple_oracle_ref_inputs</code></td><td>Negative Case</td><td>Chống nhiễu loạn giá: Từ chối khi đưa vào nhiều hơn 1 Oracle Reference Input (<code>[oracle_input]</code>).</td></tr>
+    <tr><td>12</td><td><code>mint_stablecoin_fails_when_oracle_rate_zero</code></td><td>Negative Case</td><td>Chống Flash Crash: Từ chối khi tỷ giá Oracle đọc được bằng 0 hoặc số âm.</td></tr>
+    <tr><td>13</td><td><code>mint_stablecoin_fails_when_multiple_position_outputs</code></td><td>Negative Case</td><td>Chống phân bản vị thế: Từ chối khi tạo nhiều hơn 1 Position Output gửi về Script.</td></tr>
+    <tr><td>14</td><td><code>mint_stablecoin_fails_when_position_output_missing_datum</code></td><td>Negative Case</td><td>Từ chối khi Position Output thiếu Inline Datum.</td></tr>
+    <tr><td>15</td><td><code>mint_stablecoin_fails_when_datum_amount_mismatched</code></td><td>Negative Case</td><td>Bẫy Datum Lệch: Từ chối khi <code>stablecoin_amount</code> ghi trong Datum khác lượng VNDC đúc thực tế.</td></tr>
+    <tr><td>16</td><td><code>mint_stablecoin_fails_when_position_token_quantity_invalid</code></td><td>Negative Case</td><td>Chống nhân bản NFT vị thế: Từ chối khi đúc khác 1 PositionToken (ví dụ đúc 2).</td></tr>
+    <tr><td>17</td><td><code>mint_stablecoin_fails_when_position_output_not_clean</code></td><td>Negative Case</td><td>Chống kẹt UTxO: Từ chối khi Position Output bị pha lẫn token lạ (<code>has_nft_strict</code>).</td></tr>
+    <tr><td>18</td><td><code>mint_stablecoin_fails_when_oracle_at_wrong_address</code></td><td>Negative Case</td><td>Chống Oracle giả mạo: Từ chối khi Oracle UTxO nằm tại ví cá nhân thay vì địa chỉ Script.</td></tr>
+    <tr><td>19</td><td><code>mint_stablecoin_fails_when_oracle_lacks_nft</code></td><td>Negative Case</td><td>Từ chối khi Oracle UTxO tại Script nhưng thiếu Oracle NFT xác thực.</td></tr>
+  </tbody>
+</table>
+
+<h5>b. Nhánh Burn của Mint Handler (5 tests)</h5>
+<p>Quản lý việc đóng vị thế trả nợ, giải chấp ADA và nộp phí giao thức.</p>
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>STT</th>
+      <th>Tên hàm kiểm thử</th>
+      <th>Phân loại</th>
+      <th>Quy tắc nghiệp vụ &amp; Bẫy bảo mật kiểm chứng</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>20</td><td><code>burn_stablecoin_succeeds_with_dev_fee_and_signature</code></td><td>Positive Case</td><td>Đóng vị thế thành công khi Owner ký, đốt đủ VNDC + 1 PositionToken và nộp phí Dev 0.5%.</td></tr>
+    <tr><td>21</td><td><code>burn_stablecoin_fails_without_owner_signature</code></td><td>Negative Case</td><td>Bảo vệ tài sản: Từ chối khi không có chữ ký của chủ vị thế thế chấp.</td></tr>
+    <tr><td>22</td><td><code>burn_stablecoin_fails_without_dev_fee</code></td><td>Negative Case</td><td>Từ chối khi không nộp đủ phí duy trì giao thức 0.5% (tối thiểu 1 ADA) cho <code>dev_address</code>.</td></tr>
+    <tr><td>23</td><td><code>burn_stablecoin_fails_when_policy_has_extra_token</code></td><td>Negative Case</td><td>Từ chối khi đính kèm thêm token lạ thứ 3 trong trường <code>mint</code> lúc Burn (<code>dict.size == 2</code>).</td></tr>
+    <tr><td>24</td><td><code>burn_stablecoin_fails_when_multiple_script_inputs</code></td><td>Negative Case</td><td>Chống gom vị thế gộp: Từ chối khi giao dịch chi tiêu cùng lúc nhiều Position UTxO.</td></tr>
+  </tbody>
+</table>
+
+<h5>c. Nhánh Liquidate của Mint Handler (13 tests)</h5>
+<p>Quản lý việc thanh lý các vị thế suy thoái dưới ngưỡng an toàn 150% và phân phối tài sản còn lại.</p>
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>STT</th>
+      <th>Tên hàm kiểm thử</th>
+      <th>Phân loại</th>
+      <th>Quy tắc nghiệp vụ &amp; Bẫy bảo mật kiểm chứng</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>25</td><td><code>liquidate_succeeds_when_cr_low</code></td><td>Positive Case</td><td>Thanh lý thành công khi vị thế rơi vào vùng nguy hiểm CR &lt; 150%, nộp đủ phí Dev và hoàn tiền Owner.</td></tr>
+    <tr><td>26</td><td><code>liquidate_fails_when_cr_safe</code></td><td>Negative Case</td><td>Chống thanh lý trộm: Từ chối khi vị thế vẫn an toàn CR &ge; 150%.</td></tr>
+    <tr><td>27</td><td><code>liquidate_fails_without_dev_fee</code></td><td>Negative Case</td><td>Từ chối khi thanh lý nhưng quỵt phí Dev.</td></tr>
+    <tr><td>28</td><td><code>liquidate_fails_without_owner_refund</code></td><td>Negative Case</td><td>Chống nuốt chửng tài sản: Từ chối khi không hoàn trả phần dư &ge; 1 ADA cho chủ vị thế.</td></tr>
+    <tr><td>29</td><td><code>liquidate_succeeds_without_dev_fee_when_extra_value_less_than_dev_fee</code></td><td>Positive Case</td><td>Miễn phí Dev khi tài sản sau nợ quá mỏng (&lt; <code>dev_fee</code>), dồn trọn vẹn khuyến khích Liquidator.</td></tr>
+    <tr><td>30</td><td><code>liquidate_fails_when_policy_has_extra_token</code></td><td>Negative Case</td><td>Từ chối khi trường <code>mint</code> chứa token lạ thứ 3 trong lúc thanh lý (<code>dict.size == 2</code>).</td></tr>
+    <tr><td>31</td><td><code>liquidate_succeeds_when_under_collateralized_debt_exceeds_collateral</code></td><td>Positive Case</td><td>Xử lý nợ xấu sập sâu CR &le; 100% (<code>debt &gt;= collateral</code>), phân phối <code>(0, 0)</code> an toàn không nghẽn mạng.</td></tr>
+    <tr><td>32</td><td><code>liquidate_succeeds_when_extra_value_equals_dev_fee</code></td><td>Positive Case</td><td>Điểm biên chính xác <code>extra_value == dev_fee</code>, trả đúng 1 ADA cho dev và hoàn tiền owner = 0.</td></tr>
+    <tr><td>33</td><td><code>liquidate_succeeds_when_refund_just_reaches_one_ada</code></td><td>Positive Case</td><td>Ngay ngưỡng Min-UTxO: Sau thưởng còn đúng 1.0 ADA, hoàn trả trọn vẹn cho Owner.</td></tr>
+    <tr><td>34</td><td><code>liquidate_succeeds_when_refund_just_below_one_ada</code></td><td>Positive Case</td><td>Cận dưới Min-UTxO: Sau thưởng còn 0.9999 ADA &lt; 1 ADA, tự động về 0 tránh tạo output rác lỗi Min-UTxO.</td></tr>
+    <tr><td>35</td><td><code>liquidate_succeeds_when_dev_is_owner_with_combined_payment</code></td><td>Positive Case</td><td>Khi <code>dev_address == owner</code>: Thanh toán gộp thành công <code>dev_fee + owner_refund</code> vào 1 output.</td></tr>
+    <tr><td>36</td><td><code>liquidate_fails_when_dev_is_owner_without_combining_payment</code></td><td>Negative Case</td><td>Chống <strong>Double Satisfaction</strong>: Bắt lỗi khi <code>dev == owner</code> nhưng chỉ trả <code>max(dev_fee, owner_refund)</code>.</td></tr>
+    <tr><td>37</td><td><code>liquidate_fails_when_multiple_script_inputs</code></td><td>Negative Case</td><td>Từ chối thanh lý gộp nhiều vị thế cùng lúc trong một giao dịch.</td></tr>
+  </tbody>
+</table>
+
+<h5>d. Spend Handler (7 tests)</h5>
+<p>Phối hợp xác thực với Mint handler để đảm bảo số lượng token bị đốt khớp chính xác với nợ trong UTxO vị thế.</p>
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>STT</th>
+      <th>Tên hàm kiểm thử</th>
+      <th>Phân loại</th>
+      <th>Quy tắc nghiệp vụ &amp; Bẫy bảo mật kiểm chứng</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>38</td><td><code>spend_collateral_succeeds_with_matching_burn</code></td><td>Positive Case</td><td>Giải phóng UTxO vị thế thành công khi lượng đốt VNDC khớp đúng <code>stablecoin_amount</code> và đốt đúng 1 PositionToken.</td></tr>
+    <tr><td>39</td><td><code>spend_collateral_fails_when_datum_missing</code></td><td>Negative Case</td><td>Từ chối chi tiêu nếu UTxO vị thế không có Datum.</td></tr>
+    <tr><td>40</td><td><code>spend_collateral_fails_when_stablecoin_amount_zero</code></td><td>Negative Case</td><td>Chống vị thế rỗng: Từ chối nếu nợ trong Datum &le; 0.</td></tr>
+    <tr><td>41</td><td><code>spend_collateral_fails_when_own_input_missing</code></td><td>Negative Case</td><td>Từ chối khi không xác định được own UTxO đầu vào (<code>find_input</code>).</td></tr>
+    <tr><td>42</td><td><code>spend_collateral_fails_when_position_token_not_burned</code></td><td>Negative Case</td><td>Chống tẩu tán PositionToken: Từ chối nếu không đốt đúng -1 PositionToken.</td></tr>
+    <tr><td>43</td><td><code>spend_collateral_fails_when_burn_amount_mismatched</code></td><td>Negative Case</td><td>Chống đốt thiếu: Từ chối khi lượng VNDC đốt trong trường <code>mint</code> ít hơn số nợ ghi trong Datum.</td></tr>
+    <tr><td>44</td><td><code>spend_collateral_fails_when_minting_stablecoin_instead_of_burning</code></td><td>Negative Case</td><td>Chống gian lận chiều đúc/đốt: Từ chối khi gọi spend nhưng trường <code>mint</code> lại đúc thêm VNDC dương.</td></tr>
+  </tbody>
+</table>
+
+<h5>e. Stablecoin Property-Based Tests (5 tests / 500 runs)</h5>
+<p>Kiểm thử đặc tính ngẫu nhiên với <code>aiken/fuzz</code> để bảo chứng tính bất biến của tỷ lệ MCR 150%:</p>
+<table style="border-collapse: collapse; width: 100%; margin: 16px 0 24px 0;" border="1" cellspacing="0" cellpadding="8">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th>STT</th>
+      <th>Tên hàm kiểm thử Fuzz</th>
+      <th>Phân loại</th>
+      <th>Tính chất bất biến được chứng minh (Invariant)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>45</td><td><code>prop_mint_at_max_amount_always_succeeds</code></td><td>Property Case</td><td>Mọi lượng thế chấp ngẫu nhiên C &ge; 10 ADA và tỷ giá R &gt; 0, đúc đúng M = <code>max_mintable(C, R)</code> luôn luôn thành công.</td></tr>
+    <tr><td>46</td><td><code>prop_mint_one_above_max_always_fails</code></td><td>Property Case</td><td>Chỉ cần đúc vượt quá hạn mức từ 1 đơn vị đến hàng chục nghìn VNDC ngẫu nhiên (M + extra), giao dịch chắc chắn bị từ chối trên mọi dải giá trị.</td></tr>
+    <tr><td>47</td><td><code>prop_burn_with_dev_fee_always_succeeds</code></td><td>Property Case</td><td>Mọi vị thế ngẫu nhiên với số nợ bất kỳ từ 1% đến 100% hạn mức, khi hoàn trả đủ 100% nợ và nộp đúng phí Dev đều được giải phóng an toàn.</td></tr>
+    <tr><td>48</td><td><code>prop_liquidate_succeeds_when_liquidatable</code></td><td>Property Case</td><td>Bất cứ khi nào tỷ giá suy giảm khiến CR &lt; 150%, vị thế luôn có thể được thanh lý thành công.</td></tr>
+    <tr><td>49</td><td><code>prop_liquidate_fails_when_safe</code></td><td>Property Case</td><td>Khi tỷ lệ thế chấp vẫn an toàn CR &ge; 150% với số nợ bất kỳ (1% &rarr; 100% hạn mức), không một ai có thể thanh lý vị thế của người dùng.</td></tr>
+  </tbody>
+</table>
+
+<h4 id="sec-3-3">Thực thi Kiểm thử &amp; Đo lường Tài nguyên (Benchmarking)</h4>
+<p>Để thực thi toàn bộ 77 kịch bản kiểm thử, bạn mở terminal tại thư mục gốc của dự án và chạy lệnh:</p>
+<pre><code>cd onchain
+aiken check</code></pre>
+<p>Kết quả thực thi mẫu:</p>
+<pre><code>Summary 968 checks, 0 errors, 0 warnings</code></pre>
+<blockquote style="margin: 16px 0 24px 0;">
+  <p>Con số <strong>968 checks</strong> phản ánh: 68 bài kiểm thử đơn vị Unit Test + 9 bài kiểm thử thuộc tính Fuzzing (mỗi bài chạy tự động 100 trường hợp ngẫu nhiên độc lập).</p>
+</blockquote>
+
+<hr />
+
+<h2 id="sec-4">4. Bài tập Thực hành Mở rộng</h2>
+<p>Hiện tại, khi vị thế rơi vào trạng thái rủi ro (sát ngưỡng 150%), người dùng chỉ có lựa chọn là trả hết nợ để đóng vị thế. Hãy nâng cấp hợp đồng để bổ sung các tính năng dưới đây:</p>
+<ul>
+  <li><strong>Bài tập 1: Tính năng Nạp thêm Tài sản thế chấp (Top-up Collateral)</strong> — Nâng cấp hợp đồng để cho phép chủ vị thế nạp thêm ADA vào Position UTxO để nâng cao tỉ lệ thế chấp (CR), giúp bảo vệ vị thế khỏi rủi ro bị thanh lý khi giá ADA biến động.</li>
+  <li><strong>Bài tập 2: Tính năng Trả nợ một phần (Partial Burn / Repay)</strong> — Nâng cấp hợp đồng cho phép người dùng trả bớt một phần nợ VNDC và tùy chọn rút bớt một lượng ADA, với điều kiện lượng ADA còn lại trong UTxO tiếp nối vẫn thỏa mãn &ge; 10 ADA và CR &ge; 150% tính trên giá trị nợ còn lại (phí dev được tính trên lượng ADA rút ra).</li>
+  <li><strong>Bài tập 3: Tính năng Tất toán hàng loạt nhiều vị thế (Batch Burn)</strong> — Nâng cấp hợp đồng để chủ sở hữu có thể đóng (Burn) nhiều vị thế thế chấp khác nhau của mình trong một giao dịch duy nhất, giúp tối ưu chi phí và thao tác quản lý (Phí dev tính theo tổng lượng thế chấp giải phóng).</li>
+</ul>
+
+<hr />
+
+<p><strong>Trong bài học tiếp theo</strong>, chúng ta sẽ bước ra thế giới ngoài chuỗi (Off-chain) để xây dựng giao dịch với MeshJS và tích hợp giao diện quản trị vị thế trên Next.js, trước khi đi sâu vào chuyên đề kiểm thử Off-chain ở Bài 4. Hẹn gặp lại các bạn!</p>

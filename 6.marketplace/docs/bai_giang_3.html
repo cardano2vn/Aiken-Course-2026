@@ -276,6 +276,27 @@ export class MarketplaceContract extends TxInitiator {
         </li>
       </ol>
     </div>
+
+    <hr>
+    <h2>5. Bài Tập Thực Hành</h2>
+    <div class="analysis-box">
+      <p>Trong phần bài tập của Bài 6.2, chúng ta đã nâng cấp 2 tính năng mới cho hợp đồng <code>marketplace.ak</code>. Nhiệm vụ của các bạn trong bài học này là cập nhật tầng off-chain (<code>offchain.ts</code>) và giao diện frontend để hỗ trợ đầy đủ:</p>
+      <ol>
+        <li><strong>Hỗ trợ ngưỡng min-UTxO cho Platform Fee &amp; Royalty:</strong>
+          <ul>
+            <li>Cập nhật logic tính toán output phí sàn và royalty trong hàm <code>buyAsset</code> (áp dụng mức sàn tối thiểu 1 ADA khi <code>rate &gt; 0</code>).</li>
+            <li>Hiển thị trước chi tiết phân bổ dòng tiền (Seller / Platform Fee / Royalty) trên giao diện trước khi người mua bấm <strong>BUY NFT</strong>.</li>
+          </ul>
+        </li>
+        <li><strong>Hỗ trợ tính năng Bán riêng / Whitelist (Private Listing):</strong>
+          <ul>
+            <li>Cập nhật hàm tạo/giải mã <code>marketplaceDatum</code>.</li>
+            <li>Cập nhật các hàm dựng giao dịch liên quan.</li>
+            <li>Bổ sung phần nhập tùy chọn <strong>Danh sách địa chỉ được phép mua (Whitelist)</strong> trên form niêm yết (<code>List Asset</code>), đồng thời chỉ hiển thị nút <strong>BUY NFT</strong> khi danh sách rỗng hoặc ví đang kết nối nằm trong <code>allowed_buyers</code>.</li>
+          </ul>
+        </li>
+      </ol>
+    </div>
   </div>
   <script>hljs.highlightAll();</script>
 </body>

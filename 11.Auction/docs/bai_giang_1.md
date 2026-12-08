@@ -31,13 +31,13 @@ Mô hình **Đấu giá kiểu Anh (English Auction)** giải quyết triệt đ
 
 ```mermaid
 flowchart LR
-    Seller["Người Bán (Seller)<br/>Khóa NFT + Cọc 2 ADA"] -->|startAuction| Script["Smart Contract UTxO<br/>NFT + Tiền Đấu Giá"]
-    Bidder1["Bidder 1 (Lượt đầu)<br/>Trả >= min_bid"] -->|MkBid| Script
-    Script -.->|Hoàn cọc 2 ADA ban đầu| Seller
-    Bidder2["Bidder 2 (Outbid)<br/>Trả >= Giá 1 + min_increment"] -->|MkBid| Script
-    Script -.->|Atomic Refund 100%| Bidder1
-    Script -->|Close sau Deadline| Winner["Winner (Bidder 2)<br/>Nhận NFT"]
-    Script -->|Close sau Deadline| SellerPayout["Seller<br/>Nhận 100% Tiền Thắng"]
+    Seller["Người Bán (Seller)<br/>Khóa NFT + Cọc 2 ADA"] -->|"startAuction"| Script["Smart Contract UTxO<br/>NFT + Tiền Đấu Giá"]
+    Bidder1["Bidder 1 (Lượt đầu)<br/>Trả ≥ min_bid"] -->|"MkBid"| Script
+    Script -.->|"Hoàn cọc 2 ADA ban đầu"| Seller
+    Bidder2["Bidder 2 (Outbid)<br/>Trả ≥ Giá 1 + min_increment"] -->|"MkBid"| Script
+    Script -.->|"Atomic Refund 100%"| Bidder1
+    Script -->|"Close sau Deadline"| Winner["Winner (Bidder 2)<br/>Nhận NFT"]
+    Script -->|"Close sau Deadline"| SellerPayout["Seller<br/>Nhận 100% Tiền Thắng"]
 ```
 
 ---
@@ -65,27 +65,26 @@ Trong Cardano, một phiên đấu giá là một **Máy trạng thái hữu h�
 
 ```mermaid
 stateDiagram-v2
-    [*] --> INITIAL_LISTED: startAuction (Seller nộp NFT + 2 ADA cọc)
-    
-    INITIAL_LISTED --> INITIAL_LISTED: Update min_bid (Trước Deadline & Chưa có Bid)
-    INITIAL_LISTED --> CANCELLED: Cancel (Seller thu hồi NFT + 2 ADA cọc)
-    
-    INITIAL_LISTED --> ACTIVE_BIDDING: MkBid (Bidder 1 trả >= min_bid)
-    note right of ACTIVE_BIDDING
-      Hoàn cọc 2 ADA cho Seller.
-      Script giữ: NFT + Tiền Bid 1.
-    end note
+    INITIAL_LISTED : <strong>INITIAL_LISTED</strong>
+    INITIAL_LISTED : Hợp đồng giữ NFT + cọc min-ADA
 
-    ACTIVE_BIDDING --> ACTIVE_BIDDING: MkBid (Bidder 2 trả >= Bid 1 + min_increment)
-    note right of ACTIVE_BIDDING
-      Atomic Refund 100% cho Bidder 1.
-      Script giữ: NFT + Tiền Bid 2.
-    end note
+    ACTIVE_BIDDING : <strong>ACTIVE_BIDDING</strong>
+    ACTIVE_BIDDING : Hợp đồng giữ NFT + tiền Highest Bidder
+    ACTIVE_BIDDING : • First Bid: amount ≥ min_bid, hoàn cọc Seller
+    ACTIVE_BIDDING : • Outbid: amount ≥ prev_bid + min_increment, Atomic Refund prev_bidder
 
-    ACTIVE_BIDDING --> CLOSED_HAS_WINNER: Close (Sau Deadline)
-    CLOSED_HAS_WINNER --> [*]: Winner nhận NFT, Seller nhận 100% Tiền Thắng
+    CANCELLED : Seller thu hồi NFT + cọc min-ADA
+    CLOSED_HAS_WINNER: <strong>CLOSED_HAS_WINNER</strong>
+    CLOSED_HAS_WINNER : Winner nhận NFT, Seller nhận 100% tiền
 
+    [*] --> INITIAL_LISTED: startAuction
+    INITIAL_LISTED --> INITIAL_LISTED: Update min_bid (trước Deadline)
+    INITIAL_LISTED --> CANCELLED: Cancel (trước/sau Deadline)
+    INITIAL_LISTED --> ACTIVE_BIDDING: MkBid (First Bid)
+    ACTIVE_BIDDING --> ACTIVE_BIDDING: MkBid (Outbid)
+    ACTIVE_BIDDING --> CLOSED_HAS_WINNER: Close (sau Deadline)
     CANCELLED --> [*]
+    CLOSED_HAS_WINNER --> [*]
 ```
 
 ### Bảng Ma Trận Các Trạng Thái Phái Sinh (Derived States)

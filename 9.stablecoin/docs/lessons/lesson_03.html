@@ -1,0 +1,386 @@
+<p>Ở Bài 2, chúng ta đã hoàn thiện hợp đồng thông minh on-chain. Trong bài này, chúng ta sẽ tìm hiểu cách kết nối hợp đồng với giao diện người dùng Next.js thông qua tầng Off-chain SDK (MeshJS), quản lý vòng đời giao dịch đầu-cuối cho cả Người dùng lẫn Quản trị viên (Admin), và thực hành mở rộng các tính năng mới cho hệ thống Stablecoin VNDC.</p>
+
+<blockquote style="margin: 16px 0 24px 0;">
+  <h4>📋 Mục lục bài học</h4>
+  <ol>
+    <li><a href="#sec-1">Trải nghiệm dApp</a></li>
+    <li><a href="#sec-2">Tương tác Frontend &amp; Off-chain SDK</a><ul><li><a href="#sec-2-1">Các Component Giao diện (Next.js)</a></li><li><a href="#sec-2-2">Tầng Xử lý Ngoài chuỗi (Off-chain SDK - MeshJS)</a></li><li><a href="#sec-2-3">Chu trình Điều phối Giao dịch &amp; Quản lý Tiến trình (<code>useTxSubmit</code>)</a></li></ul></li>
+    <li><a href="#sec-3">Chi tiết Triển khai Mã nguồn (Frontend &harr; Off-chain)</a><ul><li><a href="#sec-3-1">Query Oracle: Đọc Tỷ giá ADA/VND Thời gian thực (<code>getOracleInfo</code>)</a></li><li><a href="#sec-3-2">MINT: Mở Vị thế Thế chấp &amp; Đúc VNDC (<code>mintStablecoinTx</code>)</a></li><li><a href="#sec-3-3">Query Position: Quét Vị thế qua State Thread Token (<code>getAllPositions</code>)</a></li><li><a href="#sec-3-4">BURN: Đóng Vị thế &amp; Giải chấp Collateral (<code>burnStablecoinTx</code>)</a></li><li><a href="#sec-3-5">LIQUIDATE: Thanh lý Vị thế Vi phạm An toàn (<code>liquidateTx</code>)</a></li><li><a href="#sec-3-6">Deploy Hệ thống (Admin - <code>deployTx</code>)</a></li><li><a href="#sec-3-7">Cập nhật Oracle (Admin - <code>updateOracleTx</code>)</a></li><li><a href="#sec-3-8">Xóa Oracle &amp; Đóng Hệ thống (Admin - <code>deleteOracleTx</code>)</a></li></ul></li>
+    <li><a href="#sec-4">Bài tập Thực hành Mở rộng</a></li>
+    <li><a href="#sec-5">Tài liệu Tham khảo</a></li>
+  </ol>
+</blockquote>
+
+<hr />
+
+<h2 id="sec-1">1. Trải nghiệm dApp</h2>
+<p>Để có trải nghiệm trực quan nhất trước khi đi vào mổ xẻ mã nguồn, các bạn hãy tự mình khởi chạy và tương tác với dApp trên mạng Preprod theo hướng dẫn chi tiết tại tệp <code>README.md</code> của dự án. Toàn bộ chu trình thao tác thực tế cũng được ghi hình minh họa từng bước trong video bài giảng đi kèm.</p>
+
+<hr />
+
+<h2 id="sec-2">2. Tương tác Frontend &amp; Off-chain SDK</h2>
+<p>Để hoàn thiện dApp Stablecoin, hai thành phần còn lại là Frontend và Off-chain phối hợp nhịp nhàng theo sơ đồ tương tác dưới đây:</p>
+<p><em>[📸 Chèn ảnh: lesson-03-frontend-offchain.png — Kiến trúc tương tác Frontend &amp; Off-chain]</em></p>
+
+<h4 id="sec-2-1">Các Component Giao diện (Next.js)</h4>
+<p>Giao diện dApp được module hóa thành các thành phần chuyên biệt:</p>
+<ol>
+  <li><strong><code>WalletConnect.tsx</code>:</strong> Quản lý kết nối ví CIP-30 (Lace, Eternl...), lưu trữ <code>wallet</code>, địa chỉ ví và danh sách mã băm Stake Key (<code>stakeKeyHashes</code>) vào React Context để nhận diện các vị thế thuộc sở hữu của tài khoản đang kết nối.</li>
+  <li><strong><code>MintPanel.tsx</code>:</strong> Thu thập số ADA muốn thế chấp và số VNDC muốn mint. Thực hiện tiền kiểm tra (client validation) tính tỉ lệ CR &ge; 150% theo thời gian thực trước khi mở khóa nút bấm.</li>
+  <li><strong><code>PositionList.tsx</code>:</strong> Quản lý danh sách các vị thế với thanh công cụ bộ lọc (<em>Tất cả</em>, <em>Vị thế của bạn</em>, <em>Có thể thanh lý</em>). Component render các thẻ vị thế (<code>PositionCard</code>), hiển thị mức độ an toàn của tỷ lệ thế chấp (CR) trực quan bằng màu sắc và mở khóa nút thao tác tương ứng theo vai trò (Burn &amp; Rút ADA hoặc Thanh lý).</li>
+  <li><strong><code>TransactionStatus.tsx</code>:</strong> Modal phản hồi tiến trình giao dịch, khóa thao tác khi Tx đang diễn ra (tránh gây xung đột UTxO) và chống mất trạng thái khi tải lại trang.</li>
+</ol>
+
+<h4 id="sec-2-2">Tầng Xử lý Ngoài chuỗi (Off-chain SDK - MeshJS)</h4>
+<p>Lớp Off-chain đóng vai trò cầu nối nghiệp vụ giữa giao diện người dùng và hợp đồng thông minh on-chain, tập trung vào 2 nhóm module cốt lõi được thể hiện trên sơ đồ tương tác:</p>
+<ol>
+  <li><strong><code>queries.ts</code> (Truy vấn Dữ liệu &amp; Giải mã Datum):</strong> Hàm <code>getOracleInfo()</code> quét tìm UTxO mang <code>OracleNFT</code> tại địa chỉ Oracle và giải mã Datum để lấy tỷ giá ADA/VND mới nhất (cung cấp dữ liệu tính toán tức thời cho cả <code>MintPanel</code> và <code>PositionList</code>); hàm <code>getAllPositions()</code> quét toàn bộ các vị thế đang hoạt động trên blockchain thông qua State Thread Token (<code>PositionToken</code>), tự động loại trừ UTxO rác và giải mã <code>PositionDatum</code>.</li>
+  <li><strong><code>transactions-user.ts</code> (Xây dựng Giao dịch với <code>MeshTxBuilder</code>):</strong> Hàm <code>mintStablecoinTx()</code> kích hoạt từ <code>MintPanel</code> (tạo Franken Address bảo toàn quyền staking, đúc VNDC cùng 1 <code>PositionToken</code>, nạp Oracle Reference Input và khóa ADA cọc); hàm <code>burnStablecoinTx()</code> kích hoạt từ nút <strong>Burn</strong> (tiêu thụ Script UTxO, đốt nợ VNDC + <code>PositionToken</code>, khấu trừ 0.5% phí dev và giải chấp hoàn trả ADA); hàm <code>liquidateTx()</code> kích hoạt từ nút <strong>Thanh lý</strong> khi CR &lt; 150% (đọc tỷ giá mới nhất, đốt nợ + <code>PositionToken</code> và phân phối tài sản theo mô hình thác đổ).</li>
+</ol>
+
+<h4 id="sec-2-3">Chu trình Điều phối Giao dịch &amp; Quản lý Tiến trình (<code>useTxSubmit</code>)</h4>
+<p>Mọi giao dịch trong dApp đều tuân thủ chu trình 4 bước chuẩn mực thông qua custom hook <code>useTxSubmit.ts</code> (<code>building</code> &rarr; <code>signing</code> &rarr; <code>submitting</code> &rarr; <code>confirming</code> &rarr; <code>success</code> / <code>failed</code>):</p>
+<p><em>[📸 Chèn ảnh sơ đồ: Chu trình trạng thái 4 bước của custom hook useTxSubmit]</em></p>
+
+<h5>Giai đoạn 1: Dựng &amp; Ký giao dịch</h5>
+<p>Chuyển trạng thái sang <code>building</code> để gọi hàm SDK dựng <code>unsignedTx</code>, sau đó mở popup ví Web3 để người dùng ký (<code>signing</code>):</p>
+<pre><code>// Trích từ frontend/src/hooks/useTxSubmit.ts:
+setTxStatus("building");
+const txBuilder = new MeshTxBuilder({ fetcher: provider, evaluator: provider, submitter: provider });
+const buildResult = await buildFn(txBuilder);
+const unsignedTx = typeof buildResult === "string" ? buildResult : buildResult.unsignedTx;
+
+setTxStatus("signing");
+const signedTx = await wallet.signTx(unsignedTx);</code></pre>
+
+<h5>Giai đoạn 2: Phát tán &amp; Polling xác nhận</h5>
+<p>Gửi giao dịch đã ký lên node Cardano qua Provider (<code>submitting</code>), lưu <code>txHash</code> và kích hoạt hàm chờ xác nhận on-chain (<code>confirming</code>):</p>
+<pre><code>// Trích từ frontend/src/hooks/useTxSubmit.ts:
+setTxStatus("submitting");
+const hash = await provider.submitTx(signedTx);
+setTxHash(hash);
+setTxStatus("confirming");
+
+const isConfirmed = await waitForTxConfirmation(provider, hash);
+if (isConfirmed) {
+  setTxStatus("success");
+}</code></pre>
+
+<h5>Cơ chế Khóa Thao tác Khi Giao dịch Đang Diễn ra (Tránh Xung đột UTxO)</h5>
+<p>Khi một giao dịch đang được thực thi (<code>isLocked = isProcessing || isTxBusy</code>), toàn bộ các nút bấm tương tác trên UI đều bị vô hiệu hóa (<code>disabled</code>). Cơ chế này khóa thao tác khi Tx đang diễn ra, tránh gây xung đột UTxO (UTxO Contention) và ngăn người dùng click liên tiếp khi mạng đang xử lý.</p>
+
+<hr />
+
+<h2 id="sec-3">3. Chi tiết Triển khai Mã nguồn (Frontend &harr; Off-chain)</h2>
+<p>Trong phần này, chúng ta sẽ đi sâu vào cấu trúc mã nguồn thực tế của từng hàm nghiệp vụ, theo đúng chu trình vận hành tự nhiên của dApp:</p>
+<p><em>[📸 Chèn ảnh sơ đồ: Luồng nghiệp vụ tổng thể từ Query Oracle, Mint, Query Position đến Burn, Liquidate và Admin]</em></p>
+
+<h4 id="sec-3-1">Query Oracle: Đọc Tỷ giá ADA/VND Thời gian thực (<code>getOracleInfo</code>)</h4>
+<p>Hàm <code>getOracleInfo</code> đảm nhận nhiệm vụ truy vấn trạng thái Oracle trực tiếp từ blockchain: tìm kiếm UTxO mang <code>OracleNFT</code> và giải mã Inline Datum để trích xuất tỷ giá ADA/VND thời gian thực. Dữ liệu này đóng vai trò nguồn cấp giá cốt lõi cho toàn bộ dApp: hiển thị tỷ giá thị trường trên thanh trạng thái, tính toán hạn mức vay tối đa cho <code>MintPanel</code>, đồng thời cung cấp tham số định giá để tính tỷ lệ an toàn CR và lọc các vị thế rủi ro trong <code>PositionList</code>.</p>
+
+<h5>Bước 1: Quét UTxO tại địa chỉ Oracle &amp; Lọc theo Oracle NFT</h5>
+<p>Địa chỉ hợp đồng Oracle có thể chứa nhiều UTxO lịch sử, nhưng chỉ duy nhất UTxO mang đúng 1 token <code>OracleNFT</code> mới là nguồn cấp giá hợp lệ hiện tại. Ta tận dụng tham số <code>asset</code> có sẵn của <code>IFetcher.fetchAddressUTxOs(address, asset)</code> để Blockfrost lọc sẵn ở tầng API (<code>GET /addresses/{address}/utxos/{asset}</code>), tiết kiệm băng thông và trả thẳng về UTxO mang NFT:</p>
+<pre><code>// Trích từ offchain/src/queries.ts:
+const oracleNftUnit = oracleNftPolicyId + ORACLE_NFT_TOKEN_HEX;
+
+// Tận dụng tham số asset của IFetcher để trả thẳng về UTxO chứa Oracle NFT
+const utxos = await fetcher.fetchAddressUTxOs(oracleAddress, oracleNftUnit);</code></pre>
+
+<h5>Bước 2: Kiểm tra tính độc nhất (đúng 1 UTxO), Giải mã Inline Datum &amp; Cơ chế Retry</h5>
+<p>Do <code>OracleNFT</code> là token độc nhất (Unique NFT), kết quả trả về bắt buộc phải có đúng 1 phần tử. Hàm kiểm tra nghiêm ngặt tính toàn vẹn trạng thái này và giải mã tỷ giá:</p>
+<pre><code>// Trích từ offchain/src/queries.ts:
+if (utxos.length &gt; 1) {
+  throw new Error(`Trạng thái Oracle bất thường: phát hiện ${utxos.length} UTxO cùng chứa Oracle NFT`);
+}
+
+if (utxos.length === 1) {
+  const oracleUtxo = utxos[0];
+  if (!oracleUtxo.output.plutusData) throw new Error("Oracle UTxO không chứa Inline Datum");
+  
+  const datum = parseOracleDatum(oracleUtxo.output.plutusData);
+  if (!datum || datum.rate &lt;= 0n) throw new Error("Dữ liệu Datum Oracle không hợp lệ hoặc tỷ giá &lt;= 0");
+
+  return { utxo: oracleUtxo, rate: datum.rate };
+}
+
+// utxos.length === 0: Tự động thử lại nếu gặp độ trễ đồng bộ mạng lưới (replication lag)
+if (attempt &lt; maxRetries) {
+  await new Promise((r) =&gt; setTimeout(r, initialDelayMs * attempt));
+}</code></pre>
+
+<h4 id="sec-3-2">MINT: Mở Vị thế Thế chấp &amp; Đúc VNDC (<code>mintStablecoinTx</code>)</h4>
+<p>Khi người dùng nhấn nút mở vị thế trên giao diện, hệ thống không dùng lại tỷ giá lưu tạm trong State React mà gọi trực tiếp <code>getOracleInfo</code> để truy vấn Oracle UTxO mới nhất từ mạng lưới (<strong>Just-in-Time Oracle Fetching</strong>). Kỹ thuật này giúp ngăn ngừa lỗi UTxO Oracle vừa bị tiêu thụ và tính toán lại hạn mức vay tối đa theo tỷ giá thời gian thực trước khi dựng giao dịch (Pre-validation):</p>
+<pre><code>// Trích từ frontend/src/app/page.tsx (handleMint):
+// 1. Just-in-Time Fetching: Truy vấn Oracle UTxO mới nhất ngay trước khi dựng giao dịch
+const freshOracle = await getOracleInfo(provider, oracleConfig.ORACLE_ADDRESS, ORACLE_NFT_POLICY_ID);
+if (!freshOracle) throw new Error("Không thể tìm thấy Oracle UTxO mới nhất trên mạng lưới.");
+
+// 2. Pre-validation: Kiểm tra tức thời hạn mức vay tối đa theo tỷ giá thực tế
+const maxMint = calcMaxMintable(collateralLovelace, freshOracle.rate);
+if (mintAmountBigInt &lt;= 0n || mintAmountBigInt &gt; maxMint) {
+  throw new Error(`Tỷ giá vừa cập nhật (${freshOracle.rate.toLocaleString()} VND/ADA). Tỉ lệ CR không đủ ${MCR_PERCENT}%.`);
+}</code></pre>
+<p>Sau khi vượt qua bước tiền kiểm tra trên giao diện, hàm <code>mintStablecoinTx</code> ghép Script Hash của hợp đồng với Stake Credential của chính ví người dùng để tạo địa chỉ Franken Address (<code>targetScriptAddress</code>), rồi nạp Oracle UTxO mới nhất vào Reference Input (<code>CIP-31</code>):</p>
+<pre><code>// Trích từ offchain/src/transactions-user.ts:
+const { pubKeyHash, stakeCredentialHash } = deserializeAddress(changeAddress);
+const ownerAddressObj = mPubKeyAddress(pubKeyHash, stakeCredentialHash);
+
+// Tạo địa chỉ Script kết hợp với Stake Credential của ví người dùng để nhận Staking Rewards
+const targetScriptAddress = scriptHashToBech32(vndcPolicyId, stakeCredentialHash, NETWORK_ID);
+
+txBuilder.readOnlyTxInReference(oracleUtxo.input.txHash, oracleUtxo.input.outputIndex);</code></pre>
+<p>Tiếp theo, giao dịch kích hoạt script <code>stablecoin.ak</code> qua Reference Script (<code>mintTxInReference</code>), đúc ra số VNDC người dùng vay và đúc đúng <code>1</code> token <code>PositionToken</code> với redeemer <code>Action::Mint</code> (Constructor 0):</p>
+<pre><code>// Trích từ offchain/src/transactions-user.ts:
+txBuilder
+  .mintPlutusScriptV3()
+  .mint(`${stablecoinAmount}`, vndcPolicyId, VNDC_NAME_HEX)
+  .mintTxInReference(refTxHash, refIndex)
+  .mintRedeemerValue(REDEEMER_MINT)
+  .mintPlutusScriptV3()
+  .mint("1", vndcPolicyId, POSITION_TOKEN_HEX)
+  .mintTxInReference(refTxHash, refIndex)
+  .mintRedeemerValue(REDEEMER_MINT);</code></pre>
+<p>Cuối cùng, output gửi về địa chỉ Script bắt buộc phải chứa cả số ADA thế chấp và <code>PositionToken</code>, kèm theo <code>PositionDatum</code> (chứa Plutus Address của người vay và số nợ), đồng thời yêu cầu chữ ký của người vay:</p>
+<pre><code>// Trích từ offchain/src/transactions-user.ts:
+txBuilder
+  .txOut(targetScriptAddress, [
+    { unit: "lovelace", quantity: collateralLovelace.toString() },
+    { unit: `${vndcPolicyId}${POSITION_TOKEN_HEX}`, quantity: "1" },
+  ])
+  .txOutInlineDatumValue(mConStr0([ownerAddressObj, stablecoinAmount]))
+  .requiredSignerHash(pubKeyHash);</code></pre>
+
+<h4 id="sec-3-3">Query Position: Quét Vị thế qua State Thread Token (<code>getAllPositions</code>)</h4>
+<p>Trong dApp của chúng ta, mỗi vị thế thế chấp được khóa tại một địa chỉ Script riêng biệt. Do đó, hệ thống không thể quét theo địa chỉ script cố định như với Oracle UTxO, mà sử dụng <code>PositionToken</code>, quét theo định danh tài sản (<code>Asset Unit</code>) trên toàn blockchain.</p>
+
+<h5>Bước 1: Quét toàn mạng chỉ với 1 HTTP Request (<code>GET /assets/.../utxos</code>)</h5>
+<p>Sử dụng endpoint chuyên dụng của Blockfrost để lấy toàn bộ UTxO đang chứa <code>PositionToken</code> trên toàn blockchain, gom đầy đủ tất cả các vị thế dù nằm ở bất kỳ Franken Address nào:</p>
+<pre><code>// Trích từ offchain/src/queries.ts:
+const positionTokenUnit = positionPolicyId + POSITION_TOKEN_HEX;
+const res = await fetch(`${BASE_URL}/assets/${positionTokenUnit}/utxos?count=100`, {
+  headers: { project_id: apiKey },
+});
+const rawUtxos = await res.json();</code></pre>
+
+<h5>Bước 2: Ba kiểm tra nhanh loại trừ UTxO rác</h5>
+<p>Trước khi giải mã Datum tốn CPU, vòng lặp lọc bỏ ngay các UTxO không có inline datum, có số lượng token khác <code>1</code>, hoặc không thuộc Script Payment của hợp đồng:</p>
+<pre><code>// Trích từ offchain/src/queries.ts:
+const hasPositionToken = utxo.output.amount.some(
+  (a) =&gt; a.unit === positionTokenUnit &amp;&amp; a.quantity === "1"
+);
+const isScript = (() =&gt; {
+  try {
+    return deserializeAddress(utxo.output.address).scriptHash === positionPolicyId;
+  } catch { return false; }
+})();
+
+if (!utxo.output.plutusData || !hasPositionToken || !isScript) continue;</code></pre>
+
+<h5>Bước 3: Giải mã Datum, tính CR &amp; Tối ưu hóa phân phối thanh lý</h5>
+<p>Giải mã <code>PositionDatum</code> để lấy địa chỉ chủ sở hữu và số nợ VNDC. Sau đó tính tỷ lệ thế chấp CR và chỉ tính phân phối thanh lý nếu vị thế vi phạm ngưỡng an toàn (<code>isLiquidatable = true</code>). Việc tính toán phân phối ở đây chủ yếu phục vụ hiển thị trên giao diện (ước tính thưởng thanh lý và số tiền hoàn lại cho chủ vị thế); khi người dùng nhấn nút thanh lý thực tế, hệ thống sẽ tính toán lại theo tỷ giá Oracle tức thời:</p>
+<pre><code>// Trích từ offchain/src/queries.ts:
+const datum = parsePositionDatum(utxo.output.plutusData, NETWORK_ID);
+const cr = calcCollateralRatio(collateralLovelace, datum.stablecoinAmount, oracleRate);
+const isLiquidatable = oracleRate &gt; 0n &amp;&amp; cr &lt; Number(MCR_PERCENT);
+
+// Chỉ tính phân phối thanh lý khi vị thế vi phạm an toàn
+const { debtLovelace, reward, ownerRefund } = isLiquidatable
+  ? calcLiquidationDistribution(collateralLovelace, datum.stablecoinAmount, oracleRate)
+  : { debtLovelace: 0n, reward: 0n, ownerRefund: 0n };</code></pre>
+
+<h4 id="sec-3-4">BURN: Đóng Vị thế &amp; Giải chấp Collateral (<code>burnStablecoinTx</code>)</h4>
+<p>Khi chủ vị thế muốn trả hết nợ VNDC để thu hồi số ADA đã thế chấp, hàm <code>burnStablecoinTx</code> tiêu thụ UTxO thế chấp đang khóa tại địa chỉ Script (<code>txIn</code>), khai báo Inline Datum có mặt, nạp Redeemer rỗng và liên kết Reference Script đã deploy:</p>
+<pre><code>// Trích từ offchain/src/transactions-user.ts:
+txBuilder
+  .spendingPlutusScriptV3()
+  .txIn(utxo.input.txHash, utxo.input.outputIndex, utxo.output.amount, utxo.output.address)
+  .txInInlineDatumPresent()
+  .txInRedeemerValue(EMPTY_REDEEMER)
+  .spendingTxInReference(refTxHash, refIndex);</code></pre>
+<p>Hợp đồng yêu cầu khi đóng vị thế phải đốt đồng thời cả hai token: đốt toàn bộ số VNDC nợ (<code>-stablecoinAmount</code>) và đốt đúng 1 State Thread Token <code>PositionToken</code> (<code>-1</code>) với redeemer <code>Action::Burn</code>:</p>
+<pre><code>// Trích từ offchain/src/transactions-user.ts:
+txBuilder
+  // Đốt nợ VNDC
+  .mintPlutusScriptV3()
+  .mint(`-${stablecoinAmount}`, vndcPolicyId, VNDC_NAME_HEX)
+  .mintRedeemerValue(REDEEMER_BURN)
+  .mintTxInReference(refTxHash, refIndex)
+  // Đốt PositionToken
+  .mintPlutusScriptV3()
+  .mint("-1", vndcPolicyId, POSITION_TOKEN_HEX)
+  .mintRedeemerValue(REDEEMER_BURN)
+  .mintTxInReference(refTxHash, refIndex);</code></pre>
+<p>Cuối cùng, giao dịch trích nộp phí phát triển <code>devFee</code> (0.5% số ADA thế chấp, tối thiểu 1 ADA) gửi về <code>devAddress</code>, đồng thời bổ sung chữ ký bắt buộc của chủ vị thế (<code>requiredSignerHash</code>). Toàn bộ số ADA thế chấp còn lại tự động hoàn trả về ví người dùng thông qua cơ chế <code>changeAddress</code>:</p>
+<pre><code>// Trích từ offchain/src/transactions-user.ts:
+txBuilder
+  .txOut(devAddress, [{ unit: "lovelace", quantity: devFee.toString() }])
+  .requiredSignerHash(ownerPkh)
+  .changeAddress(ownerAddress);</code></pre>
+
+<h4 id="sec-3-5">LIQUIDATE: Thanh lý Vị thế Vi phạm An toàn (<code>liquidateTx</code>)</h4>
+<p>Khi một vị thế có CR &lt; 150%, bất kỳ bên thứ ba nào (Liquidator) cũng có quyền thanh lý vị thế đó để bảo vệ tính thanh khoản cho hệ thống mà không cần chữ ký của chủ sở hữu vị thế. Tương tự như Mint, thao tác thanh lý cũng tải lại dữ liệu Oracle mới nhất từ mạng lưới ngay trước khi dựng giao dịch để kiểm chứng chắc chắn vị thế đã rơi vào ngưỡng thanh lý:</p>
+<pre><code>// Trích từ frontend/src/app/page.tsx (handleLiquidate):
+// 1. Just-in-Time Fetching: Lấy Oracle UTxO &amp; tỷ giá mới nhất ngay trước khi thanh lý
+const freshOracle = await getOracleInfo(provider, oracleConfig.ORACLE_ADDRESS, ORACLE_NFT_POLICY_ID);
+if (!freshOracle) throw new Error("Không thể tìm thấy Oracle UTxO mới nhất trên mạng lưới.");
+
+// 2. Pre-validation: Kiểm chứng lại điều kiện thanh lý (CR &lt; 150%) theo tỷ giá mới nhất
+const cr = calcCollateralRatio(position.collateralLovelace, position.stablecoinAmount, freshOracle.rate);
+if (cr &gt;= Number(MCR_PERCENT)) {
+  throw new Error(`Tỷ giá vừa cập nhật (${freshOracle.rate.toLocaleString()} VND/ADA). Vị thế đã an toàn (CR = ${cr.toFixed(1)}%), không thể thanh lý!`);
+}</code></pre>
+<p>Sau khi vượt qua bước kiểm tra tiền khả thi, hàm <code>liquidateTx</code> nạp Oracle UTxO vào Reference Input, chi tiêu UTxO vị thế vi phạm tại Script với Redeemer rỗng và liên kết Reference Script đã deploy:</p>
+<pre><code>// Trích từ offchain/src/transactions-user.ts:
+txBuilder
+  // Reference Input: Oracle UTxO nạp tỷ giá
+  .readOnlyTxInReference(oracleInfo.utxo.input.txHash, oracleInfo.utxo.input.outputIndex)
+  // Chi tiêu UTxO vị thế thế chấp tại địa chỉ Script
+  .spendingPlutusScriptV3()
+  .txIn(utxo.input.txHash, utxo.input.outputIndex, utxo.output.amount, utxo.output.address)
+  .txInInlineDatumPresent()
+  .txInRedeemerValue(EMPTY_REDEEMER)
+  .spendingTxInReference(refTxHash, refIndex);</code></pre>
+<p>Tiếp theo, giao dịch kích hoạt script minting với redeemer <code>Action::Liquidate</code> để đốt toàn bộ số VNDC nợ (<code>-stablecoinAmount</code>) và đúng 1 <code>PositionToken</code> (<code>-1</code>) của vị thế bị thanh lý:</p>
+<pre><code>// Trích từ offchain/src/transactions-user.ts:
+txBuilder
+  // Đốt toàn bộ VNDC nợ của vị thế
+  .mintPlutusScriptV3()
+  .mint(`-${stablecoinAmount}`, vndcPolicyId, VNDC_NAME_HEX)
+  .mintRedeemerValue(REDEEMER_LIQUIDATE)
+  .mintTxInReference(refTxHash, refIndex)
+  // Đốt PositionToken
+  .mintPlutusScriptV3()
+  .mint("-1", vndcPolicyId, POSITION_TOKEN_HEX)
+  .mintRedeemerValue(REDEEMER_LIQUIDATE)
+  .mintTxInReference(refTxHash, refIndex);</code></pre>
+<p>Cuối cùng, hàm tính toán lại phân phối theo tỷ giá Oracle mới nhất (<code>calcLiquidationDistribution</code>), trích nộp phí dev về <code>devAddress</code>, hoàn trả <code>ownerRefund</code> về ví chủ sở hữu cũ (nếu &ge; 1 ADA), và toàn bộ giá trị tài sản thu hồi kèm tiền thưởng thanh lý tự động kết chuyển về ví Liquidator qua cơ chế tiền thối (<code>changeAddress</code>):</p>
+<pre><code>// Trích từ offchain/src/transactions-user.ts:
+// 1. Phí Dev: nộp về devAddress (nếu devFee &gt; 0; nếu được miễn thì dồn cho Liquidator)
+if (devFee &gt; 0n) {
+  builder = builder.txOut(devAddress, [{ unit: "lovelace", quantity: devFee.toString() }]);
+}
+
+// 2. Hoàn lại cho Owner: gửi về ví chủ sở hữu cũ (nếu &gt;= 1 ADA)
+if (ownerRefund &gt;= MIN_UTXO_LOVELACE) {
+  builder = builder.txOut(ownerAddress, [{ unit: "lovelace", quantity: ownerRefund.toString() }]);
+}
+
+// 3. Thưởng Liquidator &amp; thu hồi nợ: gom về ví Liquidator qua change address
+builder.changeAddress(changeAddress);</code></pre>
+
+<h4 id="sec-3-6">Deploy Hệ thống (Admin - <code>deployTx</code>)</h4>
+<p>Trước khi dApp đi vào hoạt động, Quản trị viên (Operator) kích hoạt hàm <code>deployTx</code> để thiết lập toàn bộ hạ tầng trong cùng một giao dịch duy nhất: tiêu thụ một UTxO tham số trong ví để đúc duy nhất 1 <code>OracleNFT</code> (One-shot Minting Policy):</p>
+<pre><code>// Trích từ offchain/src/transactions-admin.ts:
+txBuilder
+  .txIn(paramTxHash, paramTxIndex, paramUtxo.output.amount, paramUtxo.output.address)
+  .mintPlutusScriptV3()
+  .mint("1", oracleNftPolicyId, oracleNftTokenNameHex)
+  .mintingScript(oracleCbor)
+  .mintRedeemerValue(REDEEMER_ORACLE_INIT)
+  .requiredSignerHash(pubKeyHash);</code></pre>
+<p>Khóa <code>OracleNFT</code> tại địa chỉ hợp đồng Oracle kèm Inline Datum chứa tỷ giá ADA/VND khởi điểm (ví dụ: 1 ADA = 20,000 VND):</p>
+<pre><code>// Trích từ offchain/src/transactions-admin.ts:
+txBuilder
+  .txOut(oracleAddress, [
+    { unit: "lovelace", quantity: "2000000" },
+    { unit: oracleNftUnit, quantity: "1" },
+  ])
+  .txOutInlineDatumValue(mConStr0([initialRate]));</code></pre>
+<p>Để đảm bảo 2 Reference Script tồn tại bất biến trên mạng lưới và không một ai (kể cả Admin) có thể rút trộm hoặc tiêu hủy làm hỏng dApp, hệ thống khóa chúng tại địa chỉ <strong>Always-fail</strong> được khởi tạo bằng Native Script với ràng buộc thời gian hợp lệ trước slot 0 (<code>{ type: "before", slot: "0" }</code>):</p>
+<pre><code>// Trích từ offchain/src/transactions-admin.ts:
+// Native Script "before slot 0" -&gt; không bao giờ thỏa mãn -&gt; UTxO bị khóa vĩnh viễn
+function getAlwaysFailAddress(networkId: number): string {
+  return resolveNativeScriptAddress(
+    { type: "before", slot: "0" },
+    networkId
+  );
+}</code></pre>
+<p>Sau khi tạo địa chỉ <code>burnAddr</code>, giao dịch gửi mã CBOR của 2 validator lên blockchain và gắn vào các output dưới dạng Reference Script. Nhờ đó, các giao dịch Mint/Burn/Liquidate của người dùng sau này chỉ cần tham chiếu qua <code>txHash#index</code>, giúp giảm đáng kể kích thước giao dịch:</p>
+<pre><code>// Trích từ offchain/src/transactions-admin.ts:
+const burnAddr = getAlwaysFailAddress(NETWORK_ID);
+
+txBuilder
+  .txOut(burnAddr, [{ unit: "lovelace", quantity: oracleRefMinAda.toString() }])
+  .txOutReferenceScript(oracleCbor, "V3")
+  .txOut(burnAddr, [{ unit: "lovelace", quantity: stablecoinRefMinAda.toString() }])
+  .txOutReferenceScript(stablecoinCbor, "V3");</code></pre>
+
+<h4 id="sec-3-7">Cập nhật Oracle (Admin - <code>updateOracleTx</code>)</h4>
+<p>Khi giá thị trường của ADA biến động, Quản trị viên cập nhật tỷ giá mới thông qua hàm <code>updateOracleTx</code>: tiêu thụ UTxO hiện tại mang Oracle NFT bằng Redeemer <code>Action::Update</code> qua Reference Script để tiết kiệm phí giao dịch:</p>
+<pre><code>// Trích từ offchain/src/transactions-admin.ts:
+txBuilder
+  .spendingPlutusScriptV3()
+  .txIn(
+    oracleInfo.utxo.input.txHash,
+    oracleInfo.utxo.input.outputIndex,
+    oracleInfo.utxo.output.amount,
+    oracleInfo.utxo.output.address
+  )
+  .txInInlineDatumPresent()
+  .txInRedeemerValue(REDEEMER_ORACLE_UPDATE)
+  .spendingTxInReference(refTxHash, refIndex);</code></pre>
+<p>Sau đó gửi trả lại đúng số lượng tài sản (ADA và Oracle NFT) về địa chỉ Oracle, đính kèm Inline Datum mang tỷ giá mới (<code>newRate</code>) và yêu cầu chữ ký của Admin (<code>operatorPkh</code>):</p>
+<pre><code>// Trích từ offchain/src/transactions-admin.ts:
+txBuilder
+  .txOut(oracleAddress, oracleInfo.utxo.output.amount)
+  .txOutInlineDatumValue(mConStr0([newRate]))
+  .requiredSignerHash(operatorPkh);</code></pre>
+
+<h4 id="sec-3-8">Xóa Oracle &amp; Đóng Hệ thống (Admin - <code>deleteOracleTx</code>)</h4>
+<p>Bên cạnh khởi tạo và cập nhật, hệ thống quản trị còn cung cấp chức năng <strong>Xóa Oracle (<code>deleteOracleTx</code>)</strong>. Đây là hành động <strong>Đóng hệ thống vĩnh viễn</strong> — một khi đã kích hoạt thì <strong>không thể khôi phục lại</strong>:</p>
+<ul>
+  <li>Giao dịch này tiêu thụ Oracle UTxO với Redeemer <code>Action::Delete</code> và <strong>đốt vĩnh viễn</strong> Oracle NFT (được kiểm soát bởi chữ ký của <code>operatorPkh</code>).</li>
+  <li>Vì Oracle NFT là <strong>One-Shot Token</strong> chỉ có thể đúc 1 lần duy nhất, một khi đã bị đốt thì <strong>vĩnh viễn không thể tái tạo lại Oracle UTxO</strong>. Hệ quả là toàn bộ hoạt động mở vị thế mới (<code>Mint</code>) hoặc thanh lý (<code>Liquidate</code>) đều bị vô hiệu hóa hoàn toàn.</li>
+  <li>Ngược lại, hành động <strong><code>Burn</code> (giải chấp vị thế) hoàn toàn độc lập với Oracle</strong>, chỉ cần trả đủ nợ trên Datum và phí dev. Do đó, người dùng vẫn luôn có thể chủ động trả nợ để rút lại toàn bộ tài sản thế chấp ADA về ví mà không bị giam vốn.</li>
+</ul>
+<pre><code>// Trích từ offchain/src/transactions-admin.ts:
+const unsignedTx = await txBuilder
+  .spendingPlutusScriptV3()
+  .txIn(
+    oracleInfo.utxo.input.txHash,
+    oracleInfo.utxo.input.outputIndex,
+    oracleInfo.utxo.output.amount,
+    oracleInfo.utxo.output.address
+  )
+  .txInInlineDatumPresent()
+  .txInRedeemerValue(REDEEMER_ORACLE_DELETE)
+  .spendingTxInReference(refTxHash, refIndex)
+
+  .mintPlutusScriptV3()
+  .mint("-1", oracleNftPolicyId, oracleNftTokenNameHex)
+  .mintRedeemerValue(REDEEMER_ORACLE_DELETE)
+  .mintTxInReference(refTxHash, refIndex)
+
+  .requiredSignerHash(operatorPkh)
+  .changeAddress(operatorAddress)
+  .selectUtxosFrom(utxos)
+  .txInCollateral(
+    collateral.input.txHash,
+    collateral.input.outputIndex,
+    collateral.output.amount,
+    collateral.output.address
+  )
+  .complete();</code></pre>
+
+<hr />
+
+<h2 id="sec-4">4. Bài tập Thực hành Mở rộng</h2>
+<p>Hiện tại, khi vị thế rơi vào trạng thái rủi ro (sát ngưỡng 150%), người dùng chỉ có lựa chọn là trả hết nợ để đóng vị thế. Ở phần bài tập của bài trước, chúng ta đã nâng cấp hợp đồng để bổ sung các tính năng mới. Nhiệm vụ của bài này là hoàn thiện các nâng cấp ở tầng off-chain và giao diện:</p>
+<ul>
+  <li><strong>Bài tập 1: Tính năng Nạp thêm Tài sản thế chấp (Top-up Collateral)</strong> — Cập nhật dApp để cho phép chủ vị thế nạp thêm ADA vào Position UTxO để nâng cao tỉ lệ thế chấp (CR), giúp bảo vệ vị thế khỏi rủi ro bị thanh lý khi giá ADA biến động.</li>
+  <li><strong>Bài tập 2: Tính năng Trả nợ một phần (Partial Burn / Repay)</strong> — Cập nhật dApp cho phép người dùng trả bớt một phần nợ VNDC và tùy chọn rút bớt một lượng ADA, với điều kiện lượng ADA còn lại trong UTxO tiếp nối vẫn thỏa mãn &ge; 10 ADA và CR &ge; 150% tính trên giá trị nợ còn lại (phí dev được tính trên lượng ADA rút ra).</li>
+  <li><strong>Bài tập 3: Tính năng Tất toán hàng loạt nhiều vị thế (Batch Burn)</strong> — Cập nhật dApp để chủ sở hữu có thể đóng (Burn) nhiều vị thế thế chấp khác nhau của mình trong một giao dịch duy nhất, giúp tối ưu chi phí và thao tác quản lý (Phí dev tính theo tổng lượng thế chấp giải phóng).</li>
+</ul>
+
+<hr />
+
+<h2 id="sec-5">5. Tài liệu Tham khảo</h2>
+<ul>
+  <li><strong><a href="https://cips.cardano.org/cip/CIP-31" target="_blank" rel="noopener">CIP-31 — Reference Inputs</a>:</strong> Cơ chế tham chiếu dữ liệu đầu vào mà không tiêu thụ UTxO, giúp nhiều người dùng đồng thời đọc tỷ giá từ Oracle UTxO mà không gây tranh chấp trạng thái (State Contention).</li>
+  <li><strong><a href="https://cips.cardano.org/cip/CIP-33" target="_blank" rel="noopener">CIP-33 — Reference Scripts</a>:</strong> Cơ chế lưu trữ sẵn bytecode validator trên một Reference UTxO giúp giảm mạnh kích thước và phí giao dịch khi tương tác với smart contract.</li>
+  <li><strong><a href="https://cips.cardano.org/cip/CIP-19" target="_blank" rel="noopener">CIP-19 — Cardano Addresses</a>:</strong> Đặc tả cấu trúc hai thành phần độc lập của địa chỉ Cardano - nền tảng của địa chỉ lai, bảo toàn quyền Staking của người dùng.</li>
+</ul>
+
+<hr />
+
+<p><strong>Trong bài học tiếp theo</strong>, chúng ta sẽ đi sâu vào <strong>Kỹ thuật kiểm thử Off-chain</strong> với <strong>Vitest</strong>, <code>OfflineFetcher</code>, <code>TxTester</code>, <code>OfflineEvaluatorScalus</code> và <strong>Property-Based Testing</strong> bằng <code>fast-check</code>. Hẹn gặp lại các bạn!</p>
