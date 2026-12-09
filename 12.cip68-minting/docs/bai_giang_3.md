@@ -1176,7 +1176,7 @@ Luồng decode thường là:
 ```text
 Provider response
   -> kiểm tra asset object
-  -> chọn metadata version "100"
+  -> chọn nhánh metadata theo CIP-68 label "100" (reference NFT)
   -> đọc map/list
   -> decode bytes thành UTF-8
   -> giữ author hash
@@ -1413,51 +1413,7 @@ Không đưa transaction Mainnet đã ký tới endpoint Preprod hoặc ngược
 
 ---
 
-## 11. Checklist theo action
-
-### Mint
-
-- Form có asset name hợp lệ.
-- Asset name được đo theo UTF-8 bytes.
-- Builder query đúng reference unit.
-- Tên chưa tồn tại trong policy/store.
-- Wallet address và payment key hash hợp lệ.
-- Store output có reference token quantity `1`.
-- User output có user token quantity `1`.
-- Inline datum chứa metadata và author.
-- Platform fee đến đúng address.
-- Issuer có required signer.
-- Wallet có funding UTxO và collateral.
-- Artifact và network khớp.
-
-### Update
-
-- Reference UTxO được tìm theo policy/store/name đúng.
-- UTxO còn unspent.
-- Datum input có thể được cung cấp.
-- Redeemer là `Update`.
-- Output mới giữ reference token quantity `1`.
-- Datum mới giữ author cũ.
-- Ví hiện tại là author.
-- Store address không đổi.
-- Platform fee, collateral và funding hợp lệ.
-- UI query lại state sau confirmation.
-
-### Burn
-
-- Reference UTxO còn ở store.
-- Ví nắm đúng một user token.
-- User và reference unit dùng cùng policy/name.
-- Mint quantity của mỗi token là `-1`.
-- Store UTxO được tiêu bằng redeemer `Remove`.
-- Không tạo store continuation.
-- Author ký.
-- Platform fee, collateral và funding hợp lệ.
-- Người dùng xác nhận action phá hủy asset.
-
----
-
-## 12. Walkthrough chi tiết: Mint một NFT
+## 11. Walkthrough chi tiết: Mint một NFT
 
 Giả sử Alice nhập:
 
@@ -1500,7 +1456,7 @@ Server:
 8. tính spend address;
 9. tính policy ID.
 
-Sau chặng này, builder biết exactly transaction thuộc policy/store nào.
+Sau chặng này, builder biết chính xác transaction thuộc policy/store nào.
 
 ### Chặng 4: Builder kiểm tra name
 
@@ -1626,7 +1582,7 @@ Implementation hiện yêu cầu ví đang dựng Burn giữ đúng một user t
 
 ---
 
-## 13. Thực hành và tự đánh giá
+## 12. Thực hành và tự đánh giá
 
 ### Quy trình thực hành an toàn
 
@@ -1654,21 +1610,21 @@ Không commit mnemonic, private key, API key hoặc credential wallet.
 
 ### Câu hỏi tự kiểm tra
 
-1. Vì sao reference token và user token cần tách role?
-2. Policy ID và store address được suy ra từ đâu?
-3. Asset name hex có tác dụng gì trong reference/user unit?
-4. Author được lấy từ đâu và tại sao không lấy trực tiếp từ form?
-5. Mint phải tạo những output nào?
-6. Update làm gì với UTxO cũ?
-7. Update giữ hoặc thay đổi những dữ liệu nào?
-8. Vì sao Update có thể fail dù UI cho phép submit?
-9. Stale UTxO xuất hiện khi nào?
-10. Burn phải burn những token nào và tiêu UTxO nào?
-11. `complete()`, `signTx()` và `submitTx()` khác nhau ở điểm nào?
-12. Vì sao transaction hash không chứng minh transaction đã xác nhận?
-13. Frontend, indexer, ledger và validator khác nhau ở vai trò nào?
-14. Collateral khác platform fee và network fee ở điểm nào?
-15. Khi UI không thấy asset sau submit, phải kiểm tra các tầng nào?
+1. Policy ID và store address được suy ra từ đâu?
+2. Author được lấy từ đâu và tại sao không lấy trực tiếp từ form?
+3. Stale UTxO xuất hiện khi nào và vì sao `Update` có thể thất bại dù UI cho phép submit?
+
+### Bài tập thực hành mở rộng
+
+1. **Tích hợp `Freeze` lên Off-chain & UI**: Sau khi hoàn thành nâng cấp smart contract ở bài tập 2 của Bài 2, hãy đồng bộ `plutus.json` sang frontend, bổ sung phương thức `freeze()` trong `MeshTxBuilder` cùng server action và nút **Freeze Metadata** trên trang chi tiết NFT; khi metadata đã có trạng thái khóa (`"frozen": "true"`), hiển thị nhãn trạng thái đã đóng băng và vô hiệu hóa thao tác `Update Metadata`.
+
+2. **Tích hợp `TransferAuthor` lên Off-chain & UI**: Sau khi hoàn thành nâng cấp smart contract ở bài tập 3 của Bài 2, hãy đồng bộ tính năng này sang frontend.
+
+*Gợi ý triển khai phần nâng cao (ký 2 chữ ký — Partial Signing)*:
+- **Khi dựng giao dịch (`MeshTxBuilder`)**: Khai báo đồng thời hai chữ ký bắt buộc bằng `.requiredSignerHash(oldAuthorPkh)` và `.requiredSignerHash(newAuthorPkh)` trước khi gọi `.complete()`.
+- **`old_author` ký trước**: Gọi `const txSignedByOld = await walletOld.signTx(unsignedTx, true)` (tham số thứ 2 của `signTx` là `partialSign` cần truyền vào `true`, nếu để mặc định `false` ví sẽ từ chối vì không giữ khóa của `new_author`). Không submit lúc này; lưu hoặc chia sẻ chuỗi CBOR `txSignedByOld` (ví dụ qua API/DB trạng thái chờ ký hoặc copy-paste — chuỗi này an toàn vì không chứa private key và không thể bị sửa nội dung giao dịch).
+- **Người 2 (`new_author`) ký nối tiếp & gửi lên mạng**: Gọi `const fullySignedTx = await walletNew.signTx(txSignedByOld, true)` — Mesh SDK sẽ tự động gộp (merge) witness của `new_author` vào witness set đã có của `old_author`, sau đó gọi `submitTx(fullySignedTx)`.
+- **Lưu ý vận hành**: Trong thời gian chờ `new_author` ký, ví `old_author` không được tiêu mất UTxO funding/collateral đã đưa vào `txSignedByOld` và store UTxO phải chưa bị giao dịch khác chi tiêu, nếu không ledger sẽ từ chối vì input bị stale (`BadInputsUTxO`).
 
 ---
 

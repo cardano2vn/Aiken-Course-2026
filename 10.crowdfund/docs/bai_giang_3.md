@@ -959,8 +959,12 @@ Nếu một bước trong luồng này bị nhầm, transaction có thể bị t
 
 ## 13. Bài tập cuối bài
 
-Hoàn thành ba bài ngắn sau bằng code hoặc sơ đồ:
+Hoàn thành các bài tập sau:
 
 1. Theo dõi luồng `Create` hoặc `Donate` trong [mesh.txbuilder.ts](../frontend/src/txbuilders/mesh.txbuilder.ts): input, datum, output, signer, validity range, collateral và lời gọi `complete()`.
 2. Theo dõi luồng `Reclaim` hoặc `Withdraw`: xác định campaign UTxO bị tiêu, refund/payout output, identity token giữ hay burn, và datum tiếp diễn có tồn tại không.
 3. Viết checklist chẩn đoán cho lỗi "đã submit nhưng campaign chưa cập nhật", bao gồm transaction hash, confirmation, campaign reference, identity asset, provider/indexer và cache UI.
+4. Hoàn thiện ở tầng off-chain (`mesh.txbuilder.ts`, server actions) và giao diện frontend cho ba tính năng đã nâng cấp on-chain ở Bài tập 4 của Bài 2:
+   - **4a. Giới hạn mức đóng góp tối thiểu:** Đồng bộ ngưỡng đóng góp tối thiểu (ví dụ `2 ADA`) vào bước kiểm tra trong `donate()` và `DonateForm.tsx`, báo lỗi sớm trên UI trước khi dựng giao dịch.
+   - **4b. Tích hợp hành động `Cancel`:** Bổ sung hàm `cancel()` (dùng redeemer `Cancel` và burn identity token) ở off-chain, đồng thời thêm nút hủy chiến dịch trên giao diện khi ví kết nối là beneficiary và danh sách `contributions` còn rỗng.
+   - **4c. Thu phí nền tảng (Platform Fee) khi `Withdraw`:** Cập nhật `withdraw()` để tách thêm output trả phí nền tảng (ví dụ `2%` tổng đóng góp) về địa chỉ ví nền tảng, đồng thời hiển thị rõ mức phí và số ADA thực nhận trên `WithdrawPanel.tsx`.

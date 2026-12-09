@@ -598,11 +598,9 @@ Bảng này là bản tóm tắt để suy luận, không thay thế predicate t
 
 ### Bài tập
 
-1. Đọc `mint_accepts_valid_pair` và giải thích từng phần của transaction mock mà validator cần.
-2. Chọn `mint_rejects_mismatched_token_names`; xác định chính xác tên nào bị đổi và predicate nào phát hiện sai lệch.
-3. Vì sao `Update` kiểm tra `author_of(new_output) == author` thay vì chỉ kiểm tra chữ ký?
-4. Vì sao Burn cần xem cả `mint(Burn)` lẫn `spend(Remove)`?
-5. Nếu có hai output fee nhỏ gửi cùng platform nhưng không output nào đạt `platform_fee`, helper hiện tại có chấp nhận không? Giải thích từ code.
-6. Nêu một requirement metadata mà contract hiện tại không enforce; mô tả predicate và test cần thêm nếu muốn enforce requirement đó.
+1. Nếu có hai output fee nhỏ trả về platform nhưng không output nào đạt `platform_fee`, helper hiện tại có chấp nhận không? Giải thích từ code.
 
-Đọc validator theo ba bước giúp tránh nhầm lẫn: trước tiên xác định dữ liệu nào đến từ context thật, tiếp theo liệt kê các `expect` và Boolean predicate của nhánh, cuối cùng đối chiếu với test. Với module này, Mint tạo cặp và record, Update thay continuation nhưng giữ reference/author, còn Remove tiêu record và yêu cầu burn toàn bộ cặp.
+2. Bổ sung tính năng **Đóng băng metadata vĩnh viễn (`Freeze`)**: Khả năng cập nhật metadata là điểm mạnh nổi bật của CIP-68, nhưng giả sử đến một thời điểm nào đó trong vòng đời NFT (chẳng hạn sau khi hoàn thiện thông tin hoặc phát hành bản chính thức ...), ta không muốn NFT bị thay đổi thông tin nữa. Hãy nâng cấp hợp đồng để bổ sung hành động `Freeze` cho phép `author` khóa cứng record (đánh dấu trạng thái đã khóa trong metadata, ví dụ `"frozen": "true"`, giữ nguyên reference token và các trường cũ), đồng thời ràng buộc nhánh `Update` phải từ chối mọi cập nhật khi record đã bị đóng băng.
+
+3. Bổ sung tính năng **Chuyển giao quyền quản trị (`TransferAuthor`)**: Hiện tại nhánh `Update` luôn khóa cứng `author`, tác giả không thể đổi ví quản trị để bàn giao quyền quản lý metadata sang địa chỉ khác. Hãy nâng cấp hợp đồng  để bổ sung hành động `TransferAuthor { new_author: VerificationKeyHash }` cho phép chuyển quyền `author` sang ví mới (`new_author != author`). 
+*Nâng cao: yêu cầu cả `author` cũ lẫn `new_author` cùng ký giao dịch để tránh chuyển nhầm sang VerificationKeyHash không tồn tại.*

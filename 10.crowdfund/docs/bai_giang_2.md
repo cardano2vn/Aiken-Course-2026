@@ -956,8 +956,12 @@ Validator không tin tên action trong UI hay lời khai từ builder. Nó đọ
 
 ## 14. Bài tập cuối bài
 
-Hoàn thành ba bài ngắn sau:
+Hoàn thành các bài tập sau:
 
 1. Chọn `Create`, `Donate`, `Reclaim` hoặc `Withdraw`; lập bảng dữ liệu transaction được kiểm tra, predicate tương ứng và hậu quả khi vi phạm.
 2. Chạy `aiken check`, chọn một test hợp lệ và một negative test, giải thích handler được gọi và invariant được test bảo vệ.
 3. Vẽ state trước/sau của action đã chọn, ghi rõ campaign input, output/continuation, ADA, identity token, datum và signer.
+4. Nâng cấp hợp đồng `crowdfund` và viết unit test cho ba cải tiến sau:
+   - **4a. Giới hạn mức đóng góp tối thiểu:** Hiện tại `Donate` chỉ kiểm tra `delta > 0`, dễ bị spam các khoản góp cực nhỏ (dust attack) làm phình kích thước Datum. Hãy bổ sung ngưỡng đóng góp tối thiểu (ví dụ `2 ADA`) vào nhánh `Donate`.
+   - **4b. Thêm hành động `Cancel`:** Nếu chiến dịch chưa có ai đóng góp (`contributions` rỗng), hiện không thể `Withdraw` cũng không thể `Reclaim`, khiến UTxO bị khóa vĩnh viễn. Hãy thêm redeemer `Cancel` cho phép beneficiary hủy chiến dịch rỗng và burn identity token (bất cứ lúc nào).
+   - **4c. Thu phí nền tảng (Platform Fee) khi `Withdraw`:** Bổ sung cơ chế thu phí nền tảng (ví dụ `2%` tổng đóng góp) chuyển về địa chỉ ví nền tảng khi beneficiary rút quỹ thành công.
