@@ -139,8 +139,8 @@ export default function Home() {
   }
 
   async function loadScriptUtxos() {
-    if (!BLOCKFROST_KEY.startsWith("preprod")) {
-      alert("Warning: The key does not start with 'preprod'. Please ensure you are using a correct Blockfrost Preprod key.");
+    if (!BLOCKFROST_KEY.startsWith("preprod") && !BLOCKFROST_KEY.startsWith("http")) {
+      alert("Warning: Please ensure you are using a valid Blockfrost Preprod key or Demeter endpoint URL.");
     }
 
     setLoadingPlans(true);

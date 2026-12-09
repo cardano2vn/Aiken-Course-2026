@@ -22,12 +22,12 @@ import {
   type OracleInfo,
 } from "./utils";
 
-// Base URL của Blockfrost API (chuẩn hóa như Module 7)
+// Base URL của Blockfrost API
 const BASE_URL = (NETWORK_ID as number) === 1
   ? "https://cardano-mainnet.blockfrost.io/api/v0"
   : "https://cardano-preprod.blockfrost.io/api/v0";
 
-// ─── Helpers (Chuẩn hóa Module 7) ─────────────────────────────────────────────
+// ─── Helpers ────────────────────────────────────────────────────────────
 
 /**
  * Giải mã PositionDatum từ Plutus Data thô
@@ -155,6 +155,10 @@ export async function getAllPositions(
   const rawUtxos: any[] = [];
   let page = 1;
 
+  const isCustomUrl = apiKey.startsWith("http");
+  const resolvedBaseUrl = isCustomUrl ? apiKey.replace(/\/+$/, "") : BASE_URL;
+  const headers: Record<string, string> = isCustomUrl ? {} : { project_id: apiKey };
+
   while (page <= maxPages) {
     let res: Response | null = null;
     let lastNetworkError: Error | null = null;
@@ -162,9 +166,9 @@ export async function getAllPositions(
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
         res = await fetch(
-          `${BASE_URL}/assets/${positionTokenUnit}/utxos?count=100&page=${page}`,
+          `${resolvedBaseUrl}/assets/${positionTokenUnit}/utxos?count=100&page=${page}`,
           {
-            headers: { project_id: apiKey },
+            headers,
           }
         );
 

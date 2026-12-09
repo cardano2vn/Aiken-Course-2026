@@ -117,8 +117,12 @@ export const fetchCip20Metadata = async (
   if (cached) return cached;
 
   try {
-    const res = await fetch(`${baseUrl}/txs/${txHash}/metadata`, {
-      headers: { project_id: apiKey },
+    const isCustomUrl = apiKey.startsWith("http");
+    const resolvedBaseUrl = isCustomUrl ? apiKey.replace(/\/+$/, "") : baseUrl;
+    const headers: Record<string, string> = isCustomUrl ? {} : { project_id: apiKey };
+
+    const res = await fetch(`${resolvedBaseUrl}/txs/${txHash}/metadata`, {
+      headers,
     });
     if (!res.ok) return null;
 
@@ -153,8 +157,12 @@ export const resolveCreateTxHash = async (
   baseUrl: string
 ): Promise<string | null> => {
   try {
-    const res = await fetch(`${baseUrl}/txs/${joinTxHash}/utxos`, {
-      headers: { project_id: apiKey },
+    const isCustomUrl = apiKey.startsWith("http");
+    const resolvedBaseUrl = isCustomUrl ? apiKey.replace(/\/+$/, "") : baseUrl;
+    const headers: Record<string, string> = isCustomUrl ? {} : { project_id: apiKey };
+
+    const res = await fetch(`${resolvedBaseUrl}/txs/${joinTxHash}/utxos`, {
+      headers,
     });
     if (!res.ok) return null;
 

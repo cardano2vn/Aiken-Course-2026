@@ -1,0 +1,71 @@
+<blockquote style="margin: 16px 0 24px 0;">
+  <h4>Tại sao có phụ lục này?</h4>
+  <p>Toàn bộ dự án trong khóa học sử dụng Blockfrost làm Blockchain Provider. Nhà cung cấp API này sẽ ngừng dịch vụ vào ngày <strong>30/12/2026</strong> (đối với Cardano Preprod Testnet). Phụ lục này hướng dẫn các bạn chuyển sang sử dụng dịch vụ của <strong>Demeter (Cardano Blockfrost Port)</strong> để thay thế, giúp trải nghiệm học tập không bị gián đoạn.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. Blockchain Provider là gì?</h2>
+<p>Khi xây dựng một ứng dụng Web3 trên Cardano, trình duyệt web của bạn không thể tự nói chuyện trực tiếp với mạng lưới blockchain mà cần đi qua một <strong>"cổng trung gian"</strong> gọi là <strong>Blockchain Provider</strong> (giúp ứng dụng đọc dữ liệu trên mạng lưới và gửi giao dịch đi).</p>
+<p>Trong suốt thời gian dài, <strong>Blockfrost</strong> (<code>blockfrost.io</code>) là cổng API phổ biến nhất để các ứng dụng Off-chain đọc dữ liệu UTxO, đánh giá chi phí thực thi Plutus Script và gửi giao dịch lên mạng lưới Cardano. Toàn bộ mã nguồn Off-chain và Frontend trong 12 module của khóa học đều được xây dựng xoay quanh lớp <code>BlockfrostProvider</code> của thư viện <code>@meshsdk/core</code>.</p>
+<p>Tuy nhiên, đội ngũ vận hành Blockfrost đã chính thức thông báo lộ trình đóng cửa hạ tầng API tập trung theo từng giai đoạn:</p>
+<ul>
+  <li><strong>15/12/2026:</strong> Ngừng truy cập API mạng <strong>Preview Testnet</strong>.</li>
+  <li><strong>30/12/2026:</strong> Ngừng truy cập API mạng <strong>Preprod Testnet</strong> và dịch vụ lưu trữ <strong>IPFS</strong>.</li>
+  <li><strong>31/01/2027:</strong> Ngừng truy cập API mạng <strong>Cardano Mainnet</strong>.</li>
+</ul>
+
+<h4>Tại sao chúng ta chọn Demeter làm giải pháp chuyển đổi chính?</h4>
+<p>Chính đội ngũ Blockfrost khuyến nghị lập trình viên chuyển sang <strong>Demeter</strong> (<code>demeter.run</code>) — nền tảng hạ tầng Web3 trên Cardano được phát triển bởi <strong>TxPipe</strong> (đơn vị đứng sau nhiều công cụ cốt lõi trong hệ sinh thái Aiken/Cardano). Demeter cung cấp dịch vụ <strong>Cardano Blockfrost Port</strong> tương thích hoàn toàn về chuẩn REST API với Blockfrost gốc.</p>
+<p>Đặc biệt, lớp <code>BlockfrostProvider</code> trong thư viện <strong>MeshJS</strong> hỗ trợ sẵn hai chế độ khởi tạo:</p>
+<ol>
+  <li>Truyền mã Blockfrost <code>projectId</code> truyền thống (bắt đầu bằng <code>preprod...</code> hoặc <code>mainnet...</code>).</li>
+  <li>Truyền trực tiếp đường dẫn <strong><code>baseUrl</code></strong> (bắt đầu bằng <code>https://...</code>) trỏ tới một cổng tương thích chuẩn Blockfrost.</li>
+</ol>
+<p>Nhờ cơ chế này, bạn chỉ cần tạo một cổng Preprod trên Demeter và dán đường dẫn Endpoint vào tệp cấu hình <code>.env</code> của dự án mà <strong>không cần sửa bất kỳ dòng mã nguồn nào</strong>.</p>
+
+<hr />
+
+<h2>2. Tạo cổng kết nối miễn phí trên Demeter (3 bước)</h2>
+
+<h4>Bước 1: Tạo tài khoản trên Demeter Console</h4>
+<ol>
+  <li>Truy cập <a href="https://console.demeter.run" target="_blank" rel="noopener">https://console.demeter.run</a> và đăng nhập bằng tài khoản <strong>GitHub</strong>, <strong>Google</strong> hoặc Email.</li>
+  <li>Ở lần đăng nhập đầu tiên, làm theo hướng dẫn trên màn hình để tạo một <strong>Project</strong> mới (bạn có thể đặt tên tùy ý, ví dụ <code>Aiken-Course</code>).</li>
+</ol>
+
+<h4>Bước 2: Tạo cổng Blockfrost cho mạng cardano-preprod</h4>
+<ol>
+  <li>Ở thanh menu bên trái của Project, chọn mục <strong>Ports</strong> → nhấn nút tạo Port mới và chọn dịch vụ <strong>Blockfrost</strong>.</li>
+  <li>Chọn mạng lưới <strong>cardano-preprod</strong> và nhấn <code>DEPLOY</code>. Gói <strong>FREE</strong> cho phép tới <strong>430.000 lượt gọi/ngày</strong> miễn phí, hoàn toàn dư dả cho cả khóa học.</li>
+  <li>Đợi vài giây để trạng thái chuyển sang <strong>Running</strong> màu xanh. Màn hình sẽ hiển thị khung thông tin gồm hai dòng <strong>ENDPOINT</strong> và <strong>API KEY</strong> (bắt đầu bằng <code>blockfro...</code>).</li>
+</ol>
+<p><em>[📸 Chèn ảnh từ <code>0.provider-setup/docs/resources/demeter-blockfrost-port.png</code>: Giao diện cổng Blockfrost trên Demeter Console]</em></p>
+
+<h4>Bước 3: Ghép đường dẫn kết nối &amp; Kiểm tra nhanh</h4>
+<p>1. Nhấn nút <strong>COPY</strong> ở dòng <strong>API KEY</strong> để sao chép mã khóa của bạn.</p>
+<p>2. Ghép mã vừa sao chép vào <strong>ENDPOINT</strong>, ngay sau <code>https://</code> (ngăn cách bằng dấu chấm <code>.</code>), sau đó thêm <code>/api/v0</code> ở cuối dòng <strong>ENDPOINT</strong> (<em>lưu ý <strong>không</strong> đặt dấu <code>/</code> ở cuối cùng</em>):</p>
+<pre><code>https://&lt;API_KEY_CỦA_BẠN&gt;.cardano-preprod.blockfrost-m1.dmtr.host/api/v0</code></pre>
+<p><em>Ví dụ minh họa một đường dẫn hoàn chỉnh:</em></p>
+<pre><code>https://blockfro1a2b3c4d5e6fcdr7.cardano-preprod.blockfrost-m1.dmtr.host/api/v0</code></pre>
+<p>3. <strong>Kiểm tra nhanh bằng trình duyệt Web:</strong> Bạn hãy mở một tab trình duyệt mới, dán đường dẫn vừa ghép kèm thêm <code>/blocks/latest</code> ở cuối rồi nhấn Enter:</p>
+<pre><code>https://&lt;API_KEY_CỦA_BẠN&gt;.cardano-preprod.blockfrost-m1.dmtr.host/api/v0/blocks/latest</code></pre>
+<p>Nếu trình duyệt hiển thị một đoạn dữ liệu JSON chứa thông tin khối mới nhất (như <code>"height"</code>, <code>"hash"</code>, <code>"slot"</code>...), xin chúc mừng — cổng kết nối của bạn đã hoạt động hoàn hảo! Hãy <strong>lưu lại đường dẫn ở mục 2</strong> vào ghi chú cá nhân để dùng cho toàn bộ các bài học sau.</p>
+
+<hr />
+
+<h2>3. Cách dùng đường dẫn này trong các bài học</h2>
+<p>Bạn chỉ cần nhớ <strong>một quy tắc</strong> xuyên suốt từ Module 01 đến Module 12:</p>
+<blockquote style="margin: 16px 0 24px 0;">
+  <p><strong>Quy tắc thay thế:</strong> Bất cứ khi nào tệp cấu hình <code>.env</code> của một dự án yêu cầu bạn điền <strong>Blockfrost API Key</strong> (dù tên tham số cấu hình là <code>BLOCKFROST_API_KEY</code>, <code>NEXT_PUBLIC_BLOCKFROST_API_KEY</code> hay <code>NEXT_PUBLIC_BLOCKFROST_KEY</code>), bạn chỉ cần dán nguyên đường dẫn Demeter ở Bước 3 vào vị trí đó là ứng dụng sẽ chạy bình thường mà <strong>không cần sửa bất kỳ dòng mã nguồn nào</strong>.</p>
+</blockquote>
+
+<p><em>Ví dụ minh họa trong tệp cấu hình <code>.env</code>:</em></p>
+<p><strong>Trước đây (khi dùng Blockfrost cũ):</strong></p>
+<pre><code>NEXT_PUBLIC_BLOCKFROST_API_KEY="preprodxxxxxxxxxxxxxxxxxxxxxxxx"</code></pre>
+<p><strong>Bây giờ (thay bằng đường dẫn Demeter của bạn):</strong></p>
+<pre><code>NEXT_PUBLIC_BLOCKFROST_API_KEY="https://blockfro1a2b3c4d5e6fcdr7.cardano-preprod.blockfrost-m1.dmtr.host/api/v0"</code></pre>
+
+<hr />
+
+<p>Mọi chuẩn bị về kết nối mạng Cardano Preprod đã hoàn tất! Bây giờ bạn có thể yên tâm bước vào <strong>Module 01: Secret Number</strong> để bắt đầu hành trình xây dựng dApp với Aiken.</p>
