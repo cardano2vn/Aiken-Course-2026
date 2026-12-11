@@ -2,14 +2,14 @@
 
 **Đề tài:** **Web3 Subscription Vault — Giao thức Thu Phí Thuê Bao Định Kỳ & Thẻ Hội Viên Động CIP-68**
 
-**Mạng triển khai:** Cardano Preprod Testnet | **Công nghệ:** `Aiken (Plutus V3)` • `MeshJS` • `Next.js`
+**Mạng triển khai:** Cardano Preprod Testnet | **Công nghệ:** `Aiken (Plutus V3)` • `MeshJS` • `Next.js` | **Hạn nộp bài:** **20/12/2026**
 
 ---
 
 ## 1. Mô Tả dApp
 
 Trong thế giới Web2, các dịch vụ quen thuộc như **Netflix, Spotify hay ChatGPT Plus** đều vận hành theo mô hình thuê bao định kỳ tự động trừ tiền qua thẻ ngân hàng — điều vốn khó thực hiện trên Blockchain do mọi giao dịch ví đều yêu cầu chủ ví tự ký thủ công (*Push-payment*). **Web3 Subscription Vault** giải quyết bài toán thu phí thuê bao định kỳ (*Pull-payment*) trên Cardano kết hợp thẻ hội viên động chuẩn **CIP-68**:
-- Người dùng nạp trước một khoản ngân sách ADA vào hợp đồng thông minh để đăng ký dịch vụ và nhận về ví thẻ thành viên **User NFT (`222`)** mang **số thứ tự duy nhất tự động tăng dần** (ví dụ: `#1`, `#2`, `#3`...), trong khi thẻ **Reference NFT (`100`)** lưu trạng thái gói thuê bao được khóa trực tiếp cùng quỹ ADA trên hợp đồng.
+- Người dùng nạp trước một khoản ngân sách ADA vào hợp đồng thông minh để đăng ký dịch vụ và nhận về ví thẻ thành viên **User NFT (`222`)** mang **số thứ tự duy nhất tự động tăng dần** (ví dụ: `#1`, `#2`, `#3`...), trong khi thẻ **Reference NFT (`100`)** lưu trạng thái gói thuê bao được khóa trực tiếp cùng khoản ADA đã nạp trên hợp đồng.
 - Sau mỗi chu kỳ thanh toán (thường là 30 ngày), Nhà cung cấp dịch vụ có quyền rút **đúng mức phí của 1 chu kỳ** từ quỹ trả trước của người dùng. Càng gắn bó qua nhiều chu kỳ, thẻ CIP-68 tự động thăng hạng trên chuỗi để hưởng **ưu đãi giảm giá trực tiếp** cho các kỳ thanh toán tiếp theo.
 - Người dùng giữ toàn quyền kiểm soát tài sản: có thể nạp thêm tiền hoặc hủy gói, rút toàn bộ số dư chưa dùng bất cứ lúc nào.
 
@@ -17,7 +17,7 @@ Trong thế giới Web2, các dịch vụ quen thuộc như **Netflix, Spotify h
 
 ### Thông Số Chuẩn Của Giao Thức
 Để đảm bảo công bằng khi đo đạc và so sánh phí giao dịch giữa các bài dự thi, toàn bộ dự án thống nhất sử dụng 3 tham số cấu hình của hợp đồng:
-- **Nhà cung cấp (`Provider`):** Địa chỉ nhận thanh toán của Nhà cung cấp.
+- **Nhà cung cấp (kiểu cardano/address.{Address}):** Địa chỉ nhận thanh toán của Nhà cung cấp.
 - **Chu kỳ thanh toán:** **10 phút** (`600_000 ms` POSIXTime) để thuận tiện demo và chấm trực tiếp trên Preprod.
 - **Mức phí gốc:** **10 ADA / chu kỳ** (`10_000_000` Lovelace).
 
@@ -63,15 +63,16 @@ Học viên tự thiết kế cấu trúc dữ liệu, validator và kiểm th�
 
 ## 3. Yêu Cầu Giao Diện
 
-Xây dựng ứng dụng Web bằng **Next.js** kết nối ví **CIP-30** trên mạng **Preprod**, tuân thủ kiến trúc 3 lớp (tách biệt rõ lớp Off-chain `MeshTxBuilder` khỏi UI Component), gồm 2 màn hình chính:
+Xây dựng ứng dụng Web bằng **Next.js** kết nối ví **CIP-30** trên mạng **Preprod**, gồm 2 màn hình chính:
 
 1. **Cổng Khách hàng (Subscriber Portal):**
    - Đăng ký gói thuê bao mới.
    - Hiển thị trực quan Thẻ Hội viên CIP-68 của ví đang kết nối (số thứ tự thẻ, hạng thẻ hiện tại, số kỳ đã thanh toán, số dư còn lại trong Vault, đồng hồ đếm ngược đến hạn thu tiếp theo).
    - Thực hiện Nạp thêm (`TopUp`) và Hủy gói (`Cancel`).
+   - Cho phép tìm kiếm Vault theo số thứ tự thẻ (`Member #1, #2...`) để thực hiện `TopUp` hộ người khác.
 2. **Bảng điều khiển Nhà cung cấp (Provider Dashboard):**
-   - Liệt kê danh sách toàn bộ thuê bao trên hệ thống và phân loại trạng thái rõ ràng: *Còn hạn*, *Đến hạn (Đủ số dư)*, *Đến hạn (Thiếu số dư)*. (Lưu ý: Tính toán số dư đủ hay thiếu cần tính đến cả điều kiện min-UTxO để duy trì continuing output).
-   - Cung cấp nút thu phí đơn lẻ và nút **Batch Collect** cho các gói thuộc nhóm *Đến hạn (Đủ số dư)*.
+   - Liệt kê danh sách toàn bộ thuê bao trên hệ thống và phân loại trạng thái rõ ràng: ***Còn hạn***, ***Đến hạn (Đủ số dư)***, ***Đến hạn (Thiếu số dư)***. (Lưu ý: Tính toán số dư đủ hay thiếu cần tính đến cả điều kiện min-UTxO để duy trì continuing output).
+   - Cung cấp nút thu phí đơn lẻ và nút **Batch Collect** (phần Nâng cao) cho các gói thuộc nhóm *Đến hạn (Đủ số dư)*.
 
 ---
 
@@ -80,12 +81,12 @@ Xây dựng ứng dụng Web bằng **Next.js** kết nối ví **CIP-30** trên
 - **Đối tượng hợp lệ:** Học viên đã đăng ký (*Enroll*) và theo học thực tế trên hệ thống **LMS của khóa học** (Ban Tổ Chức sẽ đối chiếu Email nộp bài với dữ liệu học tập trên LMS).
 - **Quy trình nộp bài (3 bước):**
   1. **Phát triển trên Private Repo:** Tạo một **GitHub Repository ở chế độ Private** của riêng bạn để lưu mã nguồn (không đẩy trực tiếp code vào repo khóa học để tránh lộ bài trước giờ chốt sổ). File `README.md` cần hướng dẫn chạy local và đính kèm danh sách **Preprod TxHash** các giao dịch sau:
-     - Giao dịch đăng ký gói.
+     - Giao dịch đăng ký gói thuê bao.
      - Giao dịch `TopUp`.
      - Giao dịch `Cancel` gói.
      - Giao dịch thu phí đơn lẻ đúng hạn *(có ít nhất 1 giao dịch chạm mốc thăng hạng giảm giá)*.
      - Giao dịch thu phí đơn lẻ quá hạn (thu trễ).
-     - Giao dịch `Batch Collect` *(thu gộp **chính xác 3 gói** đúng hạn): dành cho Phần Nâng cao.
+     - Giao dịch `Batch Collect` *(thu gộp **chính xác 3 gói** đúng hạn — dành cho Phần Nâng cao)*.
   2. **Điền Google Form trước Deadline:** Gửi thông tin qua **Google Form chính thức** *(link công bố trên LMS)* gồm:
      - **Email đăng ký trên LMS** & **Telegram ID** *(dùng để xác thực học viên và liên hệ trao giải — được bảo mật theo quy định Catalyst)*.
      - **Đường dẫn GitHub Repository** & **`Commit ID`** của phiên bản mã nguồn muốn nộp.
@@ -103,7 +104,7 @@ Xây dựng ứng dụng Web bằng **Next.js** kết nối ví **CIP-30** trên
 | **2. Off-chain & Giao diện UI/UX** | Code sạch, tách lớp rõ ràng; giao diện mượt, lọc tốt Vault thiếu số dư, chặn lỗi bấm đúp giao dịch và báo lỗi thân thiện. |
 | **3. Bộ Kiểm thử (on-chain & off-chain)** | Test chạy xanh 100%, bao phủ đủ Happy Paths, kịch bản biên và mô phỏng tấn công thất bại *(điểm cộng nếu có Property-based)*. |
 | **4. Tài liệu & Báo cáo TxHash** | `README.md` rõ ràng, hướng dẫn chạy local đầy đủ, kèm danh sách Preprod `TxHash` chứng minh và bảng thống kê chỉ số phí (`Fee` & `ExUnits`). |
-| **5. Phí giao dịch tối ưu & Hoàn thành tính năng nâng cao `Batch Collect`** | Tối ưu phí (**Tx Fee** & **ExUnits**) trên các giao dịch; tính năng **`Batch Collect`** hoạt động ổn định trên lô chuẩn **chính xác 3 gói** (so sánh phí giao dịch & `ExUnits` qua Preprod TxHash và khả năng mở rộng số gói gộp được). |
+| **5. Phí giao dịch tối ưu & Hoàn thành tính năng nâng cao `Batch Collect`** | Tối ưu phí (**Tx Fee** & **ExUnits**) trên các giao dịch; tính năng **`Batch Collect`** hoạt động ổn định trên lô nhiều gói (so sánh phí giao dịch & `ExUnits` qua Preprod TxHash và khả năng mở rộng số gói gộp được). |
 
 ---
 
