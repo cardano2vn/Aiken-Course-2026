@@ -1,3 +1,5 @@
+> **🌐 Language / Ngôn ngữ:** **Tiếng Việt** | [**English**](./README_en.md)
+
 # 💱 Dự án Swap - Aiken Cardano
 
 Dự án này triển khai một hợp đồng thông minh **Atomic Swap** (Hoán đổi tài sản trực tiếp) trên Cardano. Nó cho phép một người dùng (Initiator) "đăng tin" muốn đổi một lượng tài sản này lấy một lượng tài sản khác một cách an toàn và không cần sự tin tưởng (trustless).

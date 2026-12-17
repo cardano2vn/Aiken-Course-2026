@@ -1,3 +1,5 @@
+> **🌐 Language / Ngôn ngữ:** **Tiếng Việt** | [**English**](./README_en.md)
+
 # 🤝 P2P Lending dApp
 
 Một dApp cho vay ngang hàng trên mạng lưới Cardano (Preprod Testnet) được xây dựng như một ví dụ giáo dục về smart contract và tài chính phi tập trung. Trong mô hình này, một bên có tiền (lender) cấp vốn cho một bên cần vốn (borrower), đồng thời borrower đặt cọc tài sản làm collateral để bảo đảm khoản vay. Nếu đúng hạn, borrower trả cả gốc lẫn lãi; nếu quá hạn, lender có thể thanh lý collateral theo logic của smart contract.

@@ -1,3 +1,5 @@
+> **🌐 Language / Ngôn ngữ:** **Tiếng Việt** | [**English**](./README_en.md)
+
 # 🛒 Dự án Marketplace - Aiken Cardano
 
 Dự án này triển khai một hợp đồng thông minh **Marketplace phi tập trung** (Sàn giao dịch NFT / Tokens) trên Cardano theo mô hình "Listing, Updating & Buying". Nó cho phép người bán niêm yết tài sản, cập nhật giá niêm yết, hoặc hủy niêm yết bất kỳ lúc nào nếu chưa có ai mua.

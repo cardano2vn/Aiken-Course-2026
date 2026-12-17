@@ -1,3 +1,5 @@
+> **🌐 Language / Ngôn ngữ:** **Tiếng Việt** | [**English**](./README_en.md)
+
 # 💰 Crowdfund dApp
 
 Một dApp crowdfunding trên Cardano (Preprod Testnet) được xây dựng như một ví dụ giáo dục về smart contract và tài chính cộng đồng. Trong mô hình này, một tổ chức hoặc cá nhân tạo một chiến dịch gây quỹ, người dùng đóng góp ADA vào quỹ, và smart contract sẽ quản lý toàn bộ quy trình theo các điều kiện đã định nghĩa trước: mục tiêu gây quỹ, thời hạn, địa chỉ nhận tiền, và quyền hoàn trả nếu chiến dịch không đạt mục tiêu.

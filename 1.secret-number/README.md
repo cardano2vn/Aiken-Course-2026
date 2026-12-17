@@ -1,3 +1,5 @@
+> **🌐 Language / Ngôn ngữ:** **Tiếng Việt** | [**English**](./README_en.md)
+
 # 🎯 Secret Number dApp
 
 Một dApp trò chơi đơn giản trên mạng lưới Cardano (Preprod Testnet) được xây dựng với mục đích giáo dục. Người chơi sẽ dự đoán một con số bí mật nằm trong khoảng từ `1` đến `999,999`. Nếu đoán đúng, người chơi sẽ nhận được phần thưởng bằng ADA từ quỹ thưởng (Treasury) của Smart Contract!

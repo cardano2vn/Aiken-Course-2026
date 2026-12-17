@@ -1,3 +1,5 @@
+> **🌐 Language / Ngôn ngữ:** **Tiếng Việt** | [**English**](./README_en.md)
+
 # 🎯 Membership NFT dApp
 
 Hệ thống Membership NFT được xây dựng trên Cardano (Preprod Testnet) dành cho khóa học **Building with Aiken**. Dự án cho phép tạo ra các thẻ hội viên NFT có số thứ tự duy nhất tăng dần, được quản lý thông qua một Oracle Smart Contract để đảm bảo tính minh bạch và bảo mật.

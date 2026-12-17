@@ -1,3 +1,5 @@
+> **🌐 Language / Ngôn ngữ:** **Tiếng Việt** | [**English**](./README_en.md)
+
 # 🛡️ Cardano Stablecoin (VNDC)
 
 Dự án Cardano Stablecoin được xây dựng trên mạng thử nghiệm Cardano (Preprod Testnet) là một ví dụ điển hình về việc xây dựng hệ thống DeFi thực tế. Hệ thống cho phép người dùng đúc (mint) stablecoin **VNDC** bằng cách thế chấp **ADA** theo tỉ lệ 150%, dựa trên nguồn cấp dữ liệu tỉ giá từ một **Oracle** on-chain.

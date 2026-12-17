@@ -1,3 +1,5 @@
+> **🌐 Language / Ngôn ngữ:** **Tiếng Việt** | [**English**](./README_en.md)
+
 # 🏷️ CIP-68 Minting dApp
 
 Một dApp về minting NFT theo chuẩn CIP-68 trên Cardano (Preprod Testnet) được xây dựng như một ví dụ giáo dục về metadata NFT, reference token và tài sản động trên chuỗi. CIP-68 cho phép tách biệt token NFT khỏi metadata trên chuỗi: token gốc (immutable) và reference token / metadata datum (mutable), giúp ứng dụng quản lý dữ liệu NFT linh hoạt hơn mà vẫn đảm bảo tính chính xác và tối ưu hóa dung lượng dữ liệu trên chuỗi.

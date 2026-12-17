@@ -1,3 +1,5 @@
+> **🌐 Language / Ngôn ngữ:** **Tiếng Việt** | [**English**](./README_en.md)
+
 # 🏛 Multisig Treasury dApp
 
 Một dApp quản lý quỹ chung trên Cardano (Preprod Testnet) được xây dựng như một ví dụ giáo dục về smart contract multisig. Thay vì một tài khoản đơn lẻ kiểm soát toàn bộ tài sản, quỹ được chia sẻ giữa nhiều người ký và chỉ có thể rút tiền khi đạt ngưỡng phê duyệt tối thiểu (M-of-N).

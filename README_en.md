@@ -1,5 +1,7 @@
 # 🌐 BUILDING WITH AIKEN — Project-Based Learning Course
 
+> **🌐 Language / Ngôn ngữ:** [**Tiếng Việt**](./README.md) | **English**
+
 [![Cardano Network](https://img.shields.io/badge/Cardano-Preprod%20Testnet-0033AD.svg?style=flat-square&logo=cardano)](https://cardano.org/)
 [![Aiken Version](https://img.shields.io/badge/Aiken-v1.1.0+-6F42C1.svg?style=flat-square)](https://aiken-lang.org/)
 [![Plutus Version](https://img.shields.io/badge/Plutus-V3-007ACC.svg?style=flat-square)](https://github.com/IntersectMBO/plutus)
@@ -33,6 +35,7 @@ The course consists of 12 modules — corresponding to 12 practical dApps:
 
 | No. | Project (Module) | Directory | Domain | Knowledge & Technologies |
 | :---: | :--- | :---: | :---: | :--- |
+| `00` | **Provider Setup *(Appendix)*** | [`0.provider-setup`](./0.provider-setup) | Setup | Setting up a free Cardano Blockfrost Port on Demeter |
 | `01` | **Secret Number** | [`1.secret-number`](./1.secret-number) | Gaming | On-chain vs Off-chain, Spending Validator, Plutus Data & CBOR |
 | `02` | **Vesting** | [`2.vesting-v2`](./2.vesting-v2) | DeFi | Vesting concepts, Transaction Validity Range |
 | `03` | **Swap** | [`3.Swap`](./3.Swap) | DeFi | Multi-Asset UTxO, Plutus Blueprint, Collateral, Double Satisfaction |
@@ -43,7 +46,7 @@ The course consists of 12 modules — corresponding to 12 practical dApps:
 | `08` | **P2P Lending** | [`8.p2p-lending`](./8.p2p-lending) | DeFi | P2P Collateralized Lending, Property-based Testing in Aiken |
 | `09` | **Stablecoin (VNDC)** | [`9.stablecoin`](./9.stablecoin) | DeFi | Overcollateralized Stablecoins, Off-chain Unit Testing with Mesh, Off-chain Property-based Testing |
 | `10` | **Crowdfund** | [`10.crowdfund`](./10.crowdfund) | DeFi | Decentralized Crowdfunding, `logical-mechanism/Assist` library |
-| `11` | **Auction** | [`11.auction`](./11.auction) | DeFi | English Auction Model, Decentralized Auctions |
+| `11` | **Auction** | [`11.Auction`](./11.Auction) | DeFi | English Auction Model, Decentralized Auctions |
 | `12` | **CIP-68 NFT Minting** | [`12.cip68-minting`](./12.cip68-minting) | NFT / DeFi | CIP-68 NFT Standard |
 
 ---
@@ -93,6 +96,8 @@ Every project across the course adheres to a modular 3-tier architecture:
 ## 🤝 Community & Support
 
 - **Developed by**: [Cardano2VN](https://github.com/cardano2vn)
+- **Free Online Course (LMS)**: [Cardano2VN LMS](https://lms.cardano2vn.io/courses/building-with-aiken-lap-trinh-dapp-cardano-thuc-chien/)
+- **YouTube Video Playlist (37 videos)**: [Aiken-course-2026](https://www.youtube.com/playlist?list=PLVfBZmF-aAmw) *(Vietnamese audio — enable CC / Auto-translate for English subtitles)*
 - **Open Source Contributions**: All contributions, issues, and pull requests are warmly welcomed.
 - **Technical Support**: Discuss and connect directly on the [Cardano2VN Community Channel](https://t.me/cardano2vn).
 

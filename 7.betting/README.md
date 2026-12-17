@@ -1,3 +1,5 @@
+> **🌐 Language / Ngôn ngữ:** **Tiếng Việt** | [**English**](./README_en.md)
+
 # 🎲 Cardano Betting dApp
 
 Dự án Betting dApp được xây dựng trên mạng thử nghiệm Cardano (Preprod Testnet) là bài học số 7 trong khóa học **Building with Aiken** của **Cardano2VN**. Hệ thống mô phỏng một sàn cá cược ngang hàng (Peer-to-Peer) đơn giản, nơi tính minh bạch và việc luân chuyển dòng tiền được kiểm soát bởi Smart Contract **Aiken**.

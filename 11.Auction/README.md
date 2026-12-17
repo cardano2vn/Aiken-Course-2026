@@ -1,3 +1,5 @@
+> **🌐 Language / Ngôn ngữ:** **Tiếng Việt** | [**English**](./README_en.md)
+
 # 🔨 Cardano English Auction DApp (Aiken Plutus V3 + MeshJS + Next.js)
 
 Dự án triển khai nền tảng **Đấu giá kiểu Anh phi tập trung (Decentralized English Auction)** dành cho tài sản số (NFT / Native Tokens) trên blockchain Cardano. Hệ thống được xây dựng toàn diện từ hợp đồng thông minh on-chain viết bằng **Aiken (Plutus V3)**, thư viện giao dịch off-chain tích hợp **MeshJS SDK**, đến giao diện người dùng web phân tán bằng **Next.js 16 (App Router) & Tailwind CSS v4**.

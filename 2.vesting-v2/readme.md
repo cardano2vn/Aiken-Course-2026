@@ -1,3 +1,5 @@
+> **🌐 Language / Ngôn ngữ:** **Tiếng Việt** | [**English**](./README_en.md)
+
 # ⏳ Dự án Vesting (v2) - Khóa Tài sản Cardano
 
 Dự án này triển khai một hợp đồng thông minh **Vesting** (Khóa tài sản theo thời gian) trên Cardano. Nó cho phép người dùng (Owner) khóa một lượng tài sản dành cho người khác (Beneficiary) để người đó nhận lại sau một mốc thời gian quy định.
